@@ -47,8 +47,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({
         
         <div className="absolute top-4 left-4 flex flex-col gap-2">
           <div className="px-3 py-1 bg-black/60 backdrop-blur-md text-white rounded-lg text-[10px] font-black uppercase tracking-widest flex items-center gap-1.5 border border-white/10">
-            {getProductIcon(product.type)}
-            {product.type.replace('_', ' ')}
+            {getProductIcon(product.type || '')}
+            {(product.type || 'product').replace('_', ' ')}
           </div>
           {product.isOfficial && (
             <div className="px-3 py-1 bg-zinc-700 text-white rounded-lg text-[10px] font-black uppercase tracking-widest flex items-center gap-1.5">
@@ -105,7 +105,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
               <p className="text-sm text-zinc-500 font-medium truncate">by {product.brandName || product.sellerName || 'V12 Artist'}</p>
             )}
           </div>
-          <div className="text-lg font-black text-emerald-400">${product.price.toFixed(2)}</div>
+          <div className="text-lg font-black text-emerald-400">${(product.price ?? 0).toFixed(2)}</div>
         </div>
         
         <p className="text-xs text-zinc-500 line-clamp-2 h-8">

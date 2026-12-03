@@ -13,10 +13,44 @@ import { authenticateToken, AuthRequest } from '../domains/identity/auth.js';
 import { all, get, run } from '../db.js';
 import { AppError } from '../middleware/error.js';
 import { config } from '../config.js';
-import { getSignedUrl } from '../utils/storage.js';
+import { getSignedUrl, getWritablePath, getGCSBucket, uploadToGCS } from '../utils/storage.js';
+import multer from 'multer';
+import path from 'path';
+import fs from 'fs';
 
 const router = Router();
 const uid = (req: AuthRequest) => req.user?.id;
+
+const productUpload = multer({ dest: getWritablePath('uploads/products/') });
+
+/**
+ * Normalize a raw bst_products row into the client Product shape. The table
+ * stores snake_case columns and uses `kind` (not `type`); a creator product's
+ * image URL lives in the overloaded `source` column (BST-generated rows use
+ * `source` as a dedup key, so only treat it as an image when it looks like a
+ * URL). Without this the client read product.type === undefined and crashed on
+ * .replace() — the /marketplace white-screen. Defensive: never throws.
+ */
+const shapeProductRow = (row: any): any => {
+  if (!row || typeof row !== 'object') return row;
+  const priceNum = Number(row.price);
+  const src = row.source;
+  const looksUrl = typeof src === 'string' && (src.startsWith('http') || src.startsWith('/'));
+  return {
+    ...row,
+    id: row.id,
+    sellerId: row.user_id ?? row.sellerId ?? '',
+    sellerName: row.seller_name ?? row.sellerName,
+    type: row.kind || 'product',
+    price: Number.isFinite(priceNum) ? priceNum : 0,
+    imageUrl: looksUrl ? src : (row.image_url || row.imageUrl || undefined),
+    name: row.name || 'Untitled',
+    description: row.description || '',
+    status: row.status || 'published',
+    isOfficial: row.created_by === 'bst' || row.created_by === 'system',
+    createdAt: row.published_at || row.created_at || row.createdAt,
+  };
+};
 
 /* ── /api/stats — public platform counters ─────────────────────────────── */
 router.get('/stats', async (_req, res) => {
@@ -333,27 +367,27 @@ router.post('/verification/requests/:id/status', authenticateToken, async (req: 
  * on the same shelf the BST agents stock, created_by='creator'.) */
 router.get('/products', async (_req, res) => {
   const rows = await all("SELECT * FROM bst_products WHERE status = 'published' ORDER BY created_at DESC LIMIT 200").catch(() => []);
-  res.json(rows || []);
+  res.json((rows || []).map(shapeProductRow));
 });
 router.get('/products/artist/:artistId', async (req, res) => {
   const rows = await all("SELECT * FROM bst_products WHERE user_id = ? AND status = 'published' ORDER BY created_at DESC",
     [req.params.artistId]).catch(() => []);
-  res.json(rows || []);
+  res.json((rows || []).map(shapeProductRow));
 });
 router.get('/products/:id', async (req, res) => {
   const p = await get('SELECT * FROM bst_products WHERE id = ?', [req.params.id]);
   if (!p) throw new AppError('Product not found', 404);
-  res.json(p);
+  res.json(shapeProductRow(p));
 });
 router.post('/products', authenticateToken, async (req: AuthRequest, res) => {
-  const { name, title, description, price, kind, trackIds, imageUrl } = req.body || {};
+  const { name, title, description, price, kind, type, trackIds, imageUrl } = req.body || {};
   const pname = String(name || title || '').slice(0, 200);
   if (!pname) throw new AppError('name is required', 400);
   const id = `prod_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   await run(
     `INSERT INTO bst_products (id, user_id, kind, name, description, price, source, track_ids, status, created_by, published_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'published', 'creator', CURRENT_TIMESTAMP)`,
-    [id, uid(req), kind || 'digital', pname, description || null, Number(price) || 0,
+    [id, uid(req), kind || type || 'digital', pname, description || null, Number(price) || 0,
      imageUrl || null, JSON.stringify(trackIds || [])]
   );
   res.json({ id, success: true });
@@ -371,6 +405,33 @@ router.delete('/products/:id', authenticateToken, async (req: AuthRequest, res) 
   if (!p) throw new AppError('Product not found', 404);
   await run('DELETE FROM bst_products WHERE id = ?', [req.params.id]);
   res.json({ success: true });
+});
+
+/* ── /api/products/image — upload a product image (GCS with local fallback) ── */
+router.post('/products/image', authenticateToken, productUpload.single('file'), async (req: AuthRequest, res) => {
+  if (!req.file) throw new AppError('No file uploaded', 400);
+  const fileExt = path.extname(req.file.originalname) || '.jpg';
+  const fileName = `${uid(req)}_${Date.now()}${fileExt}`;
+  let imageUrl = '';
+  const bucketName = getGCSBucket();
+  if (bucketName) {
+    try {
+      imageUrl = await uploadToGCS(req.file.path, `products/${fileName}`);
+      fs.unlinkSync(req.file.path);
+    } catch (err) {
+      console.error('Failed to upload product image to GCS:', err);
+      const productsDir = getWritablePath('uploads/products');
+      if (!fs.existsSync(productsDir)) fs.mkdirSync(productsDir, { recursive: true });
+      fs.renameSync(req.file.path, getWritablePath(path.join('uploads/products', fileName)));
+      imageUrl = `/uploads/products/${fileName}`;
+    }
+  } else {
+    const productsDir = getWritablePath('uploads/products');
+    if (!fs.existsSync(productsDir)) fs.mkdirSync(productsDir, { recursive: true });
+    fs.renameSync(req.file.path, getWritablePath(path.join('uploads/products', fileName)));
+    imageUrl = `/uploads/products/${fileName}`;
+  }
+  res.json({ imageUrl, success: true });
 });
 
 /* ── /api/sales/mine — seller or buyer sales history ───────────────────── */

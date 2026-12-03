@@ -13,10 +13,13 @@ import {
   Calendar,
   Copy,
   Globe,
-  Code
+  Code,
+  UploadCloud,
+  Loader2
 } from 'lucide-react';
 import { Product, Track, Venue } from '../../types';
 import { api } from '../../api';
+import { apiFetch } from '../../api/apiFetch';
 import { useCart } from '../../context/CartContext';
 import { useAuth } from '../../context/AuthContext';
 import toast from 'react-hot-toast';
@@ -68,7 +71,30 @@ const Marketplace = () => {
   const [sellPrice, setSellPrice] = useState('');
   const [sellType, setSellType] = useState<FilterType>('physical_good');
   const [sellImage, setSellImage] = useState('');
+  const [uploadingImage, setUploadingImage] = useState(false);
   const [submittingProduct, setSubmittingProduct] = useState(false);
+
+  const handleProductImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!user) { toast.error('You must be logged in to upload an image'); return; }
+    if (!file.type.startsWith('image/')) { toast.error('Please choose an image file'); return; }
+    if (file.size > 5 * 1024 * 1024) { toast.error('Image must be under 5MB'); return; }
+    setUploadingImage(true);
+    const toastId = toast.loading('Uploading image…');
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const { imageUrl } = await apiFetch<{ imageUrl: string }>('/api/products/image', { method: 'POST', body: fd });
+      setSellImage(imageUrl);
+      toast.success('Image uploaded', { id: toastId });
+    } catch (err) {
+      console.error('Image upload failed', err);
+      toast.error('Upload failed — you can paste an image URL instead', { id: toastId });
+    } finally {
+      setUploadingImage(false);
+    }
+  };
 
   const handleSellProduct = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -685,8 +711,46 @@ const Marketplace = () => {
                     </select>
                   </div>
 
-                  <div className="space-y-2">
-                    <label className="text-[10px] font-black uppercase tracking-widest text-zinc-400">Custom Image URL (Optional)</label>
+                  <div className="space-y-3">
+                    <label className="text-[10px] font-black uppercase tracking-widest text-zinc-400">Product Image</label>
+
+                    {sellImage ? (
+                      <div className="relative rounded-2xl overflow-hidden border border-white/10">
+                        <img src={sellImage} alt="Product preview" className="w-full h-44 object-cover" />
+                        <button
+                          type="button"
+                          onClick={() => setSellImage('')}
+                          className="absolute top-2 right-2 bg-black/70 hover:bg-black text-white text-[10px] font-black uppercase tracking-widest px-3 py-1.5 rounded-full transition-colors"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    ) : (
+                      <label className={`flex flex-col items-center justify-center gap-2 w-full h-36 rounded-2xl border-2 border-dashed border-white/15 bg-black/40 cursor-pointer transition-colors hover:border-emerald-500/60 hover:bg-emerald-500/5 ${uploadingImage ? 'opacity-60 pointer-events-none' : ''}`}>
+                        {uploadingImage ? (
+                          <Loader2 size={22} className="text-emerald-400 animate-spin" />
+                        ) : (
+                          <UploadCloud size={22} className="text-zinc-400" />
+                        )}
+                        <span className="text-xs font-bold text-zinc-300">
+                          {uploadingImage ? 'Uploading…' : 'Click to upload a product photo'}
+                        </span>
+                        <span className="text-[9px] text-zinc-500 font-medium">PNG or JPG · up to 5MB</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          disabled={uploadingImage}
+                          onChange={handleProductImageUpload}
+                        />
+                      </label>
+                    )}
+
+                    <div className="flex items-center gap-2">
+                      <div className="h-px flex-1 bg-white/10" />
+                      <span className="text-[9px] font-black uppercase tracking-widest text-zinc-600">or paste a URL</span>
+                      <div className="h-px flex-1 bg-white/10" />
+                    </div>
                     <input 
                       type="url" 
                       placeholder="e.g. https://images.unsplash.com/..."
@@ -707,7 +771,7 @@ const Marketplace = () => {
                     </button>
                     <button 
                       type="submit"
-                      disabled={submittingProduct}
+                      disabled={submittingProduct || uploadingImage}
                       className="flex-1 py-4 bg-zinc-700 hover:bg-zinc-600 disabled:opacity-50 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest transition-all"
                     >
                       {submittingProduct ? 'Broadcasting...' : 'Publish Listing'}
@@ -760,13 +824,13 @@ const Marketplace = () => {
                         referrerPolicy="no-referrer"
                       />
                       <div className="absolute top-3 left-3 bg-black/70 backdrop-blur-md border border-white/10 text-white rounded-lg px-2.5 py-1 text-[9px] font-black uppercase tracking-widest">
-                        {shareProduct.type.replace('_', ' ')}
+                        {(shareProduct.type || 'product').replace('_', ' ')}
                       </div>
                     </div>
                     <div>
                       <h4 className="text-lg font-black text-white">{shareProduct.name}</h4>
                       <p className="text-xs text-zinc-400">by {shareProduct.brandName || 'Sonic Artist'}</p>
-                      <p className="text-sm font-bold text-emerald-400 mt-1">${shareProduct.price.toFixed(2)}</p>
+                      <p className="text-sm font-bold text-emerald-400 mt-1">${(shareProduct.price ?? 0).toFixed(2)}</p>
                     </div>
                   </div>
 
@@ -776,7 +840,7 @@ const Marketplace = () => {
                       <h4 className="text-xs font-black uppercase tracking-widest text-zinc-400">Syndicate to Top 10 Social Networks</h4>
                       <div className="grid grid-cols-5 gap-3">
                         {[
-                          { name: 'X / Twitter', url: `https://twitter.com/intent/tweet?text=Check out ${encodeURIComponent(shareProduct.name)} by ${encodeURIComponent(shareProduct.brandName || 'Sonic Artist')} on @SonicStream! Only $${shareProduct.price} ${encodeURIComponent(window.location.origin + '/marketplace')}`, color: 'bg-zinc-950 border-white/20 text-white', icon: '𝕏' },
+                          { name: 'X / Twitter', url: `https://twitter.com/intent/tweet?text=Check out ${encodeURIComponent(shareProduct.name)} by ${encodeURIComponent(shareProduct.brandName || 'Sonic Artist')} on @SonicStream! Only $${shareProduct.price ?? 0} ${encodeURIComponent(window.location.origin + '/marketplace')}`, color: 'bg-zinc-950 border-white/20 text-white', icon: '𝕏' },
                           { name: 'Facebook', url: `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(window.location.origin + '/marketplace')}`, color: 'bg-blue-600/20 border-blue-500/30 text-blue-400', icon: 'FB' },
                           { name: 'LinkedIn', url: `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(window.location.origin + '/marketplace')}`, color: 'bg-cyan-600/20 border-cyan-500/30 text-cyan-400', icon: 'LN' },
                           { name: 'Reddit', url: `https://www.reddit.com/submit?url=${encodeURIComponent(window.location.origin + '/marketplace')}&title=${encodeURIComponent('Cozy drop on SonicStream!')}`, color: 'bg-orange-600/20 border-orange-500/30 text-orange-400', icon: 'RD' },
