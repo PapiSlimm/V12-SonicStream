@@ -127,6 +127,7 @@ async function handleCheckoutCompleted(session: any) {
            SET stripe_customer_id = COALESCE(?, stripe_customer_id),
                subscription_tier = COALESCE(?, subscription_tier),
                is_pro = 1,
+               onboarded = 1,
                subscription_status = 'active'
          WHERE id = ?`,
         [session.customer ?? null, bareTier ?? null, subUserId]

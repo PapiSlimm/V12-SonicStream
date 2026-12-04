@@ -134,16 +134,26 @@ router.post('/checkout', authenticateToken, async (req: AuthRequest, res) => {
 
   const user = await get<any>('SELECT email, stripe_customer_id FROM users WHERE id = ?', [req.user!.id]);
 
+  const onboarding = !!req.body?.onboarding;
   const session = await StripeService.createSubscriptionCheckoutSession({
     priceId,
     customerEmail: user?.email,
     customerId: user?.stripe_customer_id,
     metadata: { userId: req.user!.id, tier: bare },
-    successUrl: `${config.APP_URL}/dashboard?subscribed=1`,
-    cancelUrl: `${config.APP_URL}/pricing`,
+    successUrl: onboarding ? `${config.APP_URL}/select-plan?status=activating` : `${config.APP_URL}/dashboard?subscribed=1`,
+    cancelUrl: onboarding ? `${config.APP_URL}/select-plan` : `${config.APP_URL}/pricing`,
   });
 
   res.json({ url: session.url });
+});
+
+// ── 3b. Free plan selection — completes onboarding without payment ────────
+router.post('/select-free', authenticateToken, async (req: AuthRequest, res) => {
+  await run(
+    `UPDATE users SET subscription_tier = 'free', is_pro = 0, onboarded = 1 WHERE id = ?`,
+    [req.user!.id]
+  );
+  res.json({ success: true, tier: 'free' });
 });
 
 // ── 4. Stripe Customer Portal ─────────────────────────────────────────────────
