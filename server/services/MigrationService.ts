@@ -1553,6 +1553,68 @@ export async function runMigrations(): Promise<void> {
     console.log('[MigrationService] Block #59 (bst_sales commission columns) applied.');
   }
 
+  // ── Block #60 (2026-12-04): releases/dsp_deliveries/royalties on Postgres ──
+  // The legacy core-schema block creates these inline with FOREIGN KEYs to
+  // tables that don't exist yet when it runs (releases -> artists; then
+  // dsp_deliveries/royalties -> the now-missing releases), so on Postgres those
+  // three CREATEs fail and are swallowed, leaving them absent. The RSS refresher
+  // then logs `relation "releases" does not exist` every cycle, and release
+  // distribution / royalty writes fail. Recreate them here — after every
+  // referenced table exists — with TIMESTAMP columns and no cross-table FKs,
+  // each idempotent (IF NOT EXISTS) and independently caught.
+  {
+    await execEach(`
+      CREATE TABLE IF NOT EXISTS releases (
+        id TEXT PRIMARY KEY,
+        tenant_id TEXT,
+        user_id TEXT,
+        artist_id TEXT,
+        title TEXT,
+        type TEXT,
+        status TEXT DEFAULT 'DRAFT',
+        upc TEXT,
+        artwork_url TEXT,
+        release_date TIMESTAMP,
+        genre TEXT,
+        label TEXT,
+        metadata TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+    `).catch((e:any) => console.error('[MigrationService] block #60a (releases) failed:', e?.message));
+    await execEach(`
+      CREATE TABLE IF NOT EXISTS dsp_deliveries (
+        id TEXT PRIMARY KEY,
+        release_id TEXT,
+        dsp_id TEXT,
+        status TEXT DEFAULT 'PENDING',
+        external_id TEXT,
+        error TEXT,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+    `).catch((e:any) => console.error('[MigrationService] block #60b (dsp_deliveries) failed:', e?.message));
+    await execEach(`
+      CREATE TABLE IF NOT EXISTS royalties (
+        id TEXT PRIMARY KEY,
+        tenant_id TEXT,
+        user_id TEXT,
+        release_id TEXT,
+        track_id TEXT,
+        revenue_type TEXT,
+        amount REAL,
+        currency TEXT DEFAULT 'USD',
+        source TEXT,
+        streams INTEGER,
+        period_start TIMESTAMP,
+        period_end TIMESTAMP,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      );
+    `).catch((e:any) => console.error('[MigrationService] block #60c (royalties) failed:', e?.message));
+    await execEach('CREATE INDEX IF NOT EXISTS idx_releases_status_created ON releases(status, created_at)').catch((e:any) => console.error('[MigrationService] block #60d (releases index) failed:', e?.message));
+    console.log('[MigrationService] Block #60 (releases/dsp_deliveries/royalties) applied.');
+  }
+
     console.log('[MigrationService] Database schema migrations completed successfully.');
 }
 
