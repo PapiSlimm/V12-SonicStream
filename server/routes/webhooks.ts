@@ -346,13 +346,19 @@ async function handleAccountUpdated(account: any) {
 
 /** Map Stripe price IDs → internal tier names. Update with your real price IDs. */
 function resolveTierFromPriceId(priceId?: string): string {
-  if (!priceId) return 'pro';
+  if (!priceId) return 'star';
   const map: Record<string, string> = {
-    [process.env.STRIPE_PRICE_PRO_MONTHLY  ?? '']: 'pro',
-    [process.env.STRIPE_PRICE_PRO_ANNUAL   ?? '']: 'pro',
-    [process.env.STRIPE_PRICE_ENTERPRISE   ?? '']: 'enterprise',
+    [process.env.STRIPE_PRICE_STAR_MONTHLY       ?? '']: 'star',
+    [process.env.STRIPE_PRICE_STAR_ANNUAL        ?? '']: 'star',
+    [process.env.STRIPE_PRICE_VISIONARY_MONTHLY  ?? '']: 'visionary',
+    [process.env.STRIPE_PRICE_VISIONARY_ANNUAL   ?? '']: 'visionary',
+    [process.env.STRIPE_PRICE_PRO_MONTHLY        ?? '']: 'pro',
+    [process.env.STRIPE_PRICE_PRO_ANNUAL         ?? '']: 'pro',
+    [process.env.STRIPE_PRICE_ENTERPRISE_MONTHLY ?? '']: 'enterprise',
+    [process.env.STRIPE_PRICE_ENTERPRISE_ANNUAL  ?? '']: 'enterprise',
+    [process.env.STRIPE_PRICE_ENTERPRISE         ?? '']: 'enterprise',
   };
-  return map[priceId] ?? 'pro';
+  return map[priceId] ?? 'star';
 }
 
 export default router;

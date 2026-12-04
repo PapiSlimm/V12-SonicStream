@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Check, Zap, Star, Rocket, HelpCircle, Calculator, Shield, Award, Sparkles, Cpu, Layers, Server, ShieldCheck, Database, Layout, RefreshCw, Key, Share2, Compass, Radio, MessageSquare, Landmark, Bell } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { SUBSCRIPTION_TIERS } from '../../constants/pricing';
+import { apiFetch } from '../../api/apiFetch';
 import { cn } from '../../utils/cn';
 import { useAuth } from '../../context/AuthContext';
 
@@ -45,6 +46,27 @@ export const PricingPage = () => {
     } finally {
       setUpgradeLoading(null);
       setTimeout(() => setUpgradeMessage(null), 5000);
+    }
+  };
+
+  // Real Stripe subscription checkout: creates a Checkout Session for the
+  // selected tier + billing cycle and redirects the user to Stripe.
+  const handleSubscribe = async (tierId: string) => {
+    if (tierId === 'free') { window.location.href = '/signup'; return; }
+    setUpgradeLoading(tierId);
+    setUpgradeMessage(null);
+    try {
+      const { url } = await apiFetch<{ url: string }>('/api/billing/checkout', {
+        method: 'POST',
+        body: JSON.stringify({ tier: tierId, cycle: billingCycle }),
+      });
+      if (url) { window.location.href = url; return; }
+      throw new Error('No checkout URL returned');
+    } catch (err) {
+      console.error('Subscription checkout failed', err);
+      setUpgradeMessage('Could not start checkout — please sign in and try again.');
+      setUpgradeLoading(null);
+      setTimeout(() => setUpgradeMessage(null), 6000);
     }
   };
 
@@ -368,7 +390,7 @@ export const PricingPage = () => {
                   ) : (
                     <Button
                       id={`btn-upgrade-${tier.id}`}
-                      onClick={() => handleSimulatedUpgrade(tier.id)}
+                      onClick={() => handleSubscribe(tier.id)}
                       disabled={upgradeLoading !== null}
                       className={cn(
                         "w-full py-3.5 text-[10px] font-black uppercase tracking-widest rounded-xl transition-all duration-300",
