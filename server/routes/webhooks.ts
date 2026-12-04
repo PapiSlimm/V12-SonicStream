@@ -115,6 +115,22 @@ async function handleCheckoutCompleted(session: any) {
     const subUserId = userId || session.metadata?.userId;
     if (subUserId) {
       console.log(`[StripeWebhook] Subscription checkout completed for user: ${subUserId}`);
+
+      // Persist the Stripe customer id + tier right now, keyed by our own userId
+      // from session metadata. Later customer.subscription.* webhooks match on
+      // stripe_customer_id, so without this they would find no user and the tier
+      // would never upgrade; doing it here also makes the upgrade resilient to
+      // event ordering.
+      const bareTier = (tier || session.metadata?.tier) as string | undefined;
+      await db.run(
+        `UPDATE users
+           SET stripe_customer_id = COALESCE(?, stripe_customer_id),
+               subscription_tier = COALESCE(?, subscription_tier),
+               is_pro = 1,
+               subscription_status = 'active'
+         WHERE id = ?`,
+        [session.customer ?? null, bareTier ?? null, subUserId]
+      );
       
       const referral = await db.get(
         "SELECT * FROM referrals WHERE referredUserId = ? AND status = 'active'",
