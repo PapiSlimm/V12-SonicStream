@@ -64,6 +64,7 @@ const GrowthTools = lazy(() => import('../features/ai/GrowthTools').then(m => ({
 const ReleaseDashboard = lazy(() => import('../features/dashboard/ReleaseDashboard').then(m => ({ default: m.ReleaseDashboard })));
 const RevenueDashboard = lazy(() => import('../features/dashboard/RevenueDashboard').then(m => ({ default: m.RevenueDashboard })));
 const LiveBroadcaster = lazy(() => import('../features/streaming/LiveBroadcaster').then(m => ({ default: m.LiveBroadcaster })));
+const LiveViewer = lazy(() => import('../features/streaming/LiveViewer').then(m => ({ default: m.LiveViewer })));
 const SonicRooms = lazy(() => import('../features/rooms/SonicRooms').then(m => ({ default: m.SonicRooms })));
 const MobileApp = lazy(() => import('../features/mobile/MobileApp').then(m => ({ default: m.MobileApp })));
 const CrmDashboard = lazy(() => import('../features/contact/CrmDashboard').then(m => ({ default: m.CrmDashboard })));
@@ -169,6 +170,7 @@ export const AppRouter = () => {
         path="/live-stream" 
         element={isTierUser ? wrap(<LiveBroadcaster />) : <Navigate to="/" />} 
       />
+      <Route path="/live/:id" element={wrap(<LiveViewer />)} />
       <Route 
         path="/mobile" 
         element={isTierUser ? wrap(<MobileApp />) : <Navigate to="/" />} 

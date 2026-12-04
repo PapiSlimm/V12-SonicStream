@@ -55,8 +55,8 @@ export const QuickViewModal: React.FC<QuickViewModalProps> = ({
               <div className="space-y-4">
                 <div className="flex gap-2">
                   <div className="px-3 py-1 bg-emerald-500/10 text-emerald-400 rounded-lg text-[10px] font-black uppercase tracking-widest flex items-center gap-1.5 border border-emerald-500/20">
-                    {getProductIcon(product.type)}
-                    {product.type.replace('_', ' ')}
+                    {getProductIcon(product.type || '')}
+                    {(product.type || 'product').replace('_', ' ')}
                   </div>
                   {product.isOfficial && (
                     <div className="px-3 py-1 bg-zinc-700 text-white rounded-lg text-[10px] font-black uppercase tracking-widest flex items-center gap-1.5">
@@ -69,7 +69,7 @@ export const QuickViewModal: React.FC<QuickViewModalProps> = ({
                 <p className="text-xl text-zinc-400 font-medium">by {product.brandName || product.sellerName || 'V12 Artist'}</p>
               </div>
 
-              <div className="text-4xl font-black text-emerald-400">${product.price.toFixed(2)}</div>
+              <div className="text-4xl font-black text-emerald-400">${(product.price ?? 0).toFixed(2)}</div>
 
               <p className="text-zinc-500 leading-relaxed">
                 {product.description || 'No description available for this product.'}

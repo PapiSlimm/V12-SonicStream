@@ -177,9 +177,10 @@ export const LiveBroadcaster = () => {
         const socket = socketIO(socketUrl, token ? { auth: { token } } : {});
         socketRef.current = socket;
 
+        const liveRoomId = `live-${user?.id || 'studio-b'}`;
         socket.on('connect', () => {
-          socket.emit('join-room', 'mock_event');
-          console.log('[WebRTC] Broadcaster signal channel established.');
+          socket.emit('join-room', liveRoomId);
+          console.log(`[WebRTC] Broadcaster signal channel established for room ${liveRoomId}.`);
         });
 
         socket.on('webrtc-new-viewer', async ({ viewerSocketId }) => {
@@ -265,7 +266,7 @@ export const LiveBroadcaster = () => {
       clearInterval((window as any)._streamingStatsInterval);
       
       if (socketRef.current) {
-        socketRef.current.emit('webrtc-disconnect-stream', { roomId: 'mock_event' });
+        socketRef.current.emit('webrtc-disconnect-stream', { roomId: `live-${user?.id || 'studio-b'}` });
         socketRef.current.disconnect();
         socketRef.current = null;
       }
@@ -880,12 +881,12 @@ export const LiveBroadcaster = () => {
               <input
                 type="text"
                 readOnly
-                value={`https://sonicstream.com/live/${user?.id || 'studio-b'}`}
+                value={`${typeof window !== 'undefined' ? window.location.origin : ''}/live/${user?.id || 'studio-b'}`}
                 className="flex-1 bg-zinc-950 border border-white/10 rounded-xl px-3 py-2 text-xs font-mono text-zinc-400 select-all"
               />
               <button 
                 onClick={() => {
-                  navigator.clipboard.writeText(`https://sonicstream.com/live/${user?.id || 'studio-b'}`);
+                  navigator.clipboard.writeText(`${typeof window !== 'undefined' ? window.location.origin : ''}/live/${user?.id || 'studio-b'}`);
                   toast.success('Shareable link copied!');
                 }}
                 className="p-2.5 bg-zinc-800 hover:bg-zinc-700 text-white rounded-xl transition-colors"

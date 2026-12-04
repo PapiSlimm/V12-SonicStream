@@ -179,7 +179,7 @@ function initApp(app: Express) {
   app.use(express.json({ limit: '1mb' }));
 
   // Create necessary directories (regardless of environment to avoid write failures)
-  const dirs = ['uploads/temp', 'uploads/social', 'uploads/mastered', 'uploads/streams', 'uploads/avatars'];
+  const dirs = ['uploads/temp', 'uploads/social', 'uploads/mastered', 'uploads/streams', 'uploads/avatars', 'uploads/products'];
   dirs.forEach(dir => {
     const fullDir = getWritablePath(dir);
     if (!fs.existsSync(fullDir)) {
@@ -766,7 +766,14 @@ function initRealtime(app: Express, server: http.Server) {
   // Socket Auth Middleware
   io.use(async (socket, next) => {
     const token = socket.handshake.auth.token;
-    if (!token) return next(new Error('Authentication error'));
+    if (!token) {
+      // Allow anonymous guests (e.g. public live-stream viewers at /live/:id).
+      // They carry no identity, so identity-gated handlers below (private
+      // user-rooms, chat authorship) naturally deny them; only room-scoped
+      // public signaling (webrtc viewer handshake) is available to them.
+      socket.data.user = null;
+      return next();
+    }
     
     if (tokenCache.has(token)) {
       socket.data.user = tokenCache.get(token);
