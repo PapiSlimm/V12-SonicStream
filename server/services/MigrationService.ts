@@ -1615,7 +1615,15 @@ export async function runMigrations(): Promise<void> {
     console.log('[MigrationService] Block #60 (releases/dsp_deliveries/royalties) applied.');
   }
 
-    console.log('[MigrationService] Database schema migrations completed successfully.');
+  // ── Block #61 (2026-12-04): subscription columns the Stripe webhook writes ──
+  // handleSubscriptionCreated/Updated set stripe_subscription_id and
+  // subscription_period_end on users, but those columns were never created on
+  // Postgres — so the UPDATE threw and the tier never flipped. Add them (each
+  // idempotent; duplicate-column errors are caught).
+  await execEach(`ALTER TABLE users ADD COLUMN stripe_subscription_id TEXT`).catch((e:any) => console.error("[MigrationService] block #61a failed:", e?.message));
+  await execEach(`ALTER TABLE users ADD COLUMN subscription_period_end TIMESTAMP`).catch((e:any) => console.error("[MigrationService] block #61b failed:", e?.message));
+
+  console.log('[MigrationService] Database schema migrations completed successfully.');
 }
 
 /**

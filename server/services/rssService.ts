@@ -95,7 +95,7 @@ export async function refreshRSSFeeds() {
       const userEvents = await all<any>(`
         SELECT e.*, u.name as artist_name, u.subscription_tier
         FROM events e
-        JOIN users u ON e.artist_id = u.id
+        JOIN users u ON e.organizer_id = u.id
         WHERE u.subscription_tier != 'free' AND u.subscription_tier IS NOT NULL
         ORDER BY e.date ASC
         LIMIT 5
