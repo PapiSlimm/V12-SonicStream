@@ -2,3 +2,7 @@ node_modules/
 dist/
 *.db
 .env
+
+# Cowork build cache and staged temp archives (never track)
+.cowork-build/
+_to_delete/
