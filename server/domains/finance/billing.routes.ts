@@ -103,19 +103,34 @@ router.get('/booking/success', authenticateToken, async (req: AuthRequest, res) 
 
 // ── 3. Subscription checkout ──────────────────────────────────────────────────
 
-const TIER_PRICE_IDS: Record<string, string | undefined> = {
-  pro_monthly:  config.STRIPE_PRICE_PRO_MONTHLY,
-  pro_annual:   config.STRIPE_PRICE_PRO_ANNUAL,
-  enterprise:   config.STRIPE_PRICE_ENTERPRISE,
-  pro:          config.STRIPE_PRICE_PRO_MONTHLY, // fallback
+// Paid tiers × billing cycle → Stripe price ID. Prices live in the dashboard;
+// IDs come from env so test and live accounts stay separate.
+const PRICE_FOR: Record<string, string | undefined> = {
+  star_month:       config.STRIPE_PRICE_STAR_MONTHLY,
+  star_year:        config.STRIPE_PRICE_STAR_ANNUAL,
+  visionary_month:  config.STRIPE_PRICE_VISIONARY_MONTHLY,
+  visionary_year:   config.STRIPE_PRICE_VISIONARY_ANNUAL,
+  pro_month:        config.STRIPE_PRICE_PRO_MONTHLY,
+  pro_year:         config.STRIPE_PRICE_PRO_ANNUAL,
+  enterprise_month: config.STRIPE_PRICE_ENTERPRISE_MONTHLY,
+  enterprise_year:  config.STRIPE_PRICE_ENTERPRISE_ANNUAL,
 };
 
 router.post('/checkout', authenticateToken, async (req: AuthRequest, res) => {
-  const { tier } = req.body;
+  const { tier, cycle } = req.body;
   if (!tier) throw new AppError('tier is required', 400);
 
-  const priceId = TIER_PRICE_IDS[tier as string];
-  if (!priceId) throw new AppError(`Unknown or unconfigured price for tier: ${tier}`, 400);
+  // Accept a bare tier (star/visionary/pro/enterprise) + a cycle, and legacy
+  // combined keys (pro_monthly/pro_annual) from older callers.
+  let bare = String(tier).toLowerCase();
+  let cyc = ['year', 'annual', 'annually', 'yr'].includes(String(cycle || '').toLowerCase()) ? 'year' : 'month';
+  if (bare.endsWith('_monthly'))      { bare = bare.slice(0, -'_monthly'.length);  cyc = 'month'; }
+  else if (bare.endsWith('_annual'))  { bare = bare.slice(0, -'_annual'.length);   cyc = 'year'; }
+  else if (bare.endsWith('_month'))   { bare = bare.slice(0, -'_month'.length);    cyc = 'month'; }
+  else if (bare.endsWith('_year'))    { bare = bare.slice(0, -'_year'.length);     cyc = 'year'; }
+
+  const priceId = PRICE_FOR[`${bare}_${cyc}`];
+  if (!priceId) throw new AppError(`Unknown or unconfigured price for tier: ${tier} (${cyc})`, 400);
 
   const user = await get<any>('SELECT email, stripe_customer_id FROM users WHERE id = ?', [req.user!.id]);
 
@@ -123,7 +138,7 @@ router.post('/checkout', authenticateToken, async (req: AuthRequest, res) => {
     priceId,
     customerEmail: user?.email,
     customerId: user?.stripe_customer_id,
-    metadata: { userId: req.user!.id, tier },
+    metadata: { userId: req.user!.id, tier: bare },
     successUrl: `${config.APP_URL}/dashboard?subscribed=1`,
     cancelUrl: `${config.APP_URL}/pricing`,
   });
