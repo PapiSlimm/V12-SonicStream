@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { SUBSCRIPTION_TIERS } from '../../constants/pricing';
 import { toast } from 'react-hot-toast';
 
 // Simulated Tracks for our Streaming / Smart Radio preview
@@ -444,6 +445,41 @@ export const LandingPage = memo(() => {
         </div>
       </header>
 
+
+      {/* --- TIER PACKAGES: choose a plan to unlock the platform --- */}
+      <section className="py-16 px-6 max-w-7xl mx-auto border-b border-white/5">
+        <div className="text-center space-y-3 mb-10">
+          <p className="text-[10px] text-emerald-400 uppercase tracking-widest font-black">Choose Your Package</p>
+          <h3 className="text-3xl sm:text-5xl font-black text-white uppercase tracking-tight">Pick a plan, unlock everything</h3>
+          <p className="text-zinc-400 max-w-xl mx-auto text-sm">Every creator starts by choosing a tier. Your package sets your access and your marketplace commission — upgrade anytime.</p>
+        </div>
+        <div className="grid gap-5 md:grid-cols-3 lg:grid-cols-5">
+          {Object.values(SUBSCRIPTION_TIERS).map((t: any) => {
+            const planHref = user ? ((user as any).onboarded === 0 ? '/select-plan' : '/pricing') : '/signup';
+            const isFree = t.id === 'free';
+            return (
+              <div key={t.id} className="flex flex-col rounded-2xl border border-white/10 bg-zinc-900/60 p-5 hover:border-emerald-500/40 transition-colors">
+                <h4 className="text-lg font-black text-white">{t.name}</h4>
+                <div className="mt-2 mb-1">
+                  <span className="text-3xl font-black font-mono text-white">${t.price}</span>
+                  <span className="text-xs text-zinc-500">/mo</span>
+                </div>
+                <p className="text-[11px] text-emerald-400 font-bold mb-3">{t.limits?.marketplaceCommission}% marketplace commission</p>
+                <ul className="space-y-1.5 text-xs text-zinc-300 flex-1">
+                  {(t.features || []).slice(0, 4).map((f: string, i: number) => (<li key={i} className="leading-snug">• {f}</li>))}
+                </ul>
+                <Link
+                  to={planHref}
+                  onClick={() => { try { localStorage.setItem('ss_intended_plan', t.id); } catch { /* ignore */ } }}
+                  className={`mt-4 w-full py-3 rounded-xl text-[11px] font-black uppercase tracking-widest transition-colors text-center ${isFree ? 'bg-white/10 hover:bg-white/20 text-white' : 'bg-emerald-500 hover:bg-emerald-400 text-black'}`}
+                >
+                  {isFree ? 'Start Free' : `Choose ${t.name}`}
+                </Link>
+              </div>
+            );
+          })}
+        </div>
+      </section>
 
       {/* --- SECTION 2: CHOOSE YOUR JOURNEY (FANS VS. CREATORS DISCOVERY) --- */}
       <section className="py-20 px-6 max-w-7xl mx-auto border-b border-white/5">

@@ -54,6 +54,7 @@ const publicUser = (u: any) => ({
   id: u.id, email: u.email, name: u.name, userType: u.userType,
   subscriptionTier: u.subscriptionTier, isPro: u.isPro,
   avatarUrl: u.avatarUrl ?? u.avatar_url ?? null,
+  onboarded: u.onboarded === 0 ? 0 : 1,
 });
 
 /* ── POST /api/auth/register ───────────────────────────────────────────── */
@@ -78,9 +79,9 @@ router.post('/register', async (req, res) => {
   } else {
     uid = 'u_' + crypto.randomUUID().replace(/-/g, '');
     await run(
-      `INSERT INTO users (id, email, name, password, user_type, is_pro, subscription_tier, email_verified)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [uid, mail, displayName, hash, safeType, false, 'free', true]
+      `INSERT INTO users (id, email, name, password, user_type, is_pro, subscription_tier, email_verified, onboarded)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [uid, mail, displayName, hash, safeType, false, 'free', true, 0]
     );
   }
   const user = await get<any>('SELECT * FROM users WHERE id = ?', [uid]);

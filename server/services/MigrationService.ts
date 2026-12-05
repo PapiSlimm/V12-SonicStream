@@ -1623,6 +1623,13 @@ export async function runMigrations(): Promise<void> {
   await execEach(`ALTER TABLE users ADD COLUMN stripe_subscription_id TEXT`).catch((e:any) => console.error("[MigrationService] block #61a failed:", e?.message));
   await execEach(`ALTER TABLE users ADD COLUMN subscription_period_end TIMESTAMP`).catch((e:any) => console.error("[MigrationService] block #61b failed:", e?.message));
 
+  // ── Block #62 (2026-12-04): mandatory plan selection at signup ──────────
+  // New signups must choose a tier before entering the app. `onboarded` marks
+  // whether that choice was made. Existing users are backfilled to 1 so they
+  // are never interrupted; register() inserts new users with 0.
+  await execEach(`ALTER TABLE users ADD COLUMN onboarded INTEGER`).catch((e:any) => console.error("[MigrationService] block #62a failed:", e?.message));
+  await execEach(`UPDATE users SET onboarded = 1 WHERE onboarded IS NULL`).catch((e:any) => console.error("[MigrationService] block #62b failed:", e?.message));
+
   console.log('[MigrationService] Database schema migrations completed successfully.');
 }
 

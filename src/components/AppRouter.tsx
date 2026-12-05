@@ -65,6 +65,7 @@ const ReleaseDashboard = lazy(() => import('../features/dashboard/ReleaseDashboa
 const RevenueDashboard = lazy(() => import('../features/dashboard/RevenueDashboard').then(m => ({ default: m.RevenueDashboard })));
 const LiveBroadcaster = lazy(() => import('../features/streaming/LiveBroadcaster').then(m => ({ default: m.LiveBroadcaster })));
 const LiveViewer = lazy(() => import('../features/streaming/LiveViewer').then(m => ({ default: m.LiveViewer })));
+const SelectPlan = lazy(() => import('../features/subscriptions/SelectPlan').then(m => ({ default: m.SelectPlan })));
 const SonicRooms = lazy(() => import('../features/rooms/SonicRooms').then(m => ({ default: m.SonicRooms })));
 const MobileApp = lazy(() => import('../features/mobile/MobileApp').then(m => ({ default: m.MobileApp })));
 const CrmDashboard = lazy(() => import('../features/contact/CrmDashboard').then(m => ({ default: m.CrmDashboard })));
@@ -106,9 +107,23 @@ export const AppRouter = () => {
   );
 
 
+  // Mandatory plan selection gate: a logged-in user who hasn't chosen a plan
+  // (new signups, onboarded === 0) is locked to /select-plan until they pick.
+  // Existing users are backfilled as onboarded, so they are never gated.
+  const needsPlan = isTierUser && (user as any)?.onboarded === 0;
+  if (needsPlan) {
+    return (
+      <Routes>
+        <Route path="/select-plan" element={wrap(<SelectPlan />)} />
+        <Route path="*" element={<Navigate to="/select-plan" />} />
+      </Routes>
+    );
+  }
+
   return (
     <Routes>
       {/* Public Routes */}
+      <Route path="/select-plan" element={<Navigate to={isTierUser ? "/dashboard" : "/signup"} />} />
       <Route path="/" element={isTierUser ? <Navigate to="/dashboard" /> : wrap(<LandingPage />)} />
       <Route path="/signup" element={isTierUser ? <Navigate to="/dashboard" /> : wrap(<SignUpPage />)} />
       <Route path="/signin" element={isTierUser ? <Navigate to="/dashboard" /> : wrap(<SignInPage />)} />
