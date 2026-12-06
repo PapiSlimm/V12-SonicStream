@@ -85,7 +85,7 @@ const HireArtistLanding = lazy(() => import('../features/seo/HireArtistLanding')
 const SegmentLandingPage = lazy(() => import('../features/seo/SegmentLandingPage').then(m => ({ default: m.SegmentLandingPage })));
 
 export const AppRouter = () => {
-  const { user, isAdmin, isPro, isEnterprise } = useAuth();
+  const { user, isAdmin, isPro, isEnterprise, isPaid } = useAuth();
   const isTierUser = !!user;
 
   useEffect(() => {
@@ -110,7 +110,11 @@ export const AppRouter = () => {
   // Mandatory plan selection gate: a logged-in user who hasn't chosen a plan
   // (new signups, onboarded === 0) is locked to /select-plan until they pick.
   // Existing users are backfilled as onboarded, so they are never gated.
-  const needsPlan = isTierUser && (user as any)?.onboarded === 0;
+  // Only brand-new, non-paying accounts are routed through plan selection.
+  // Anyone already on a paid tier (or admin) is never interrupted, so an
+  // existing/paid account is never trapped if its `onboarded` flag is 0
+  // (e.g. the tier was set outside the checkout flow that sets onboarded=1).
+  const needsPlan = isTierUser && !isPaid && (user as any)?.onboarded === 0;
   if (needsPlan) {
     return (
       <Routes>
