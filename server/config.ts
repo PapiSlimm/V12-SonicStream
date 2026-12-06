@@ -19,7 +19,7 @@ if (fs.existsSync(envLocalPath)) {
 // "connection to Stripe" error. Trim whitespace from every credential-like
 // env var at startup, before anything reads process.env directly.
 for (const k of ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET', 'STRIPE_PUBLISHABLE_KEY',
-  'GEMINI_API_KEY', 'OPENAI_API_KEY', 'REPLICATE_API_TOKEN', 'RUNWAY_API_KEY',
+  'GEMINI_API_KEY', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'REPLICATE_API_TOKEN', 'RUNWAY_API_KEY',
   'R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET', 'R2_PUBLIC_URL',
   'JWT_SECRET', 'JWT_REFRESH_SECRET', 'COOKIE_SECRET', 'DATABASE_URL', 'REDIS_URL']) {
   if (typeof process.env[k] === 'string') process.env[k] = (process.env[k] as string).trim();
@@ -97,6 +97,10 @@ export const config = {
   
   // AI
   GEMINI_API_KEY: process.env.GEMINI_API_KEY || '',
+  // SONIC AI (2026-12): Anthropic Claude is the primary text-AI backend,
+  // replacing the suspended Google Gemini path. The model alias is overridable.
+  ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY || '',
+  ANTHROPIC_MODEL: process.env.ANTHROPIC_MODEL || 'claude-3-5-sonnet-latest',
   OPENAI_API_KEY: process.env.OPENAI_API_KEY || '',
   REPLICATE_API_TOKEN: process.env.REPLICATE_API_TOKEN || '',
   RUNWAY_API_KEY: process.env.RUNWAY_API_KEY || '',

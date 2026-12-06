@@ -4,8 +4,8 @@ import { get, all, run } from '../db.js';
 import { authenticateToken, AuthRequest } from '../domains/identity/auth.js';
 import { AppError } from '../middleware/error.js';
 import { Track } from '../types.js';
-import { GoogleGenAI } from "@google/genai";
-import { config } from '../config.js';
+// SONIC AI (2026-12): Claude is the primary backend; Google Gemini retired.
+import { claudeText, isClaudeConfigured } from '../services/claudeClient.js';
 
 const router = Router();
 let openaiClient: OpenAI | null = null;
@@ -112,17 +112,12 @@ router.post('/playlist-pitch', authenticateToken, async (req: AuthRequest, res) 
     
     let pitchText = '';
     
-    // Try Gemini First (as per Agent system directives)
-    if (config.GEMINI_API_KEY) {
+    // Try Claude first (SONIC AI primary backend)
+    if (isClaudeConfigured()) {
       try {
-        const ai = new GoogleGenAI({ apiKey: config.GEMINI_API_KEY });
-        const geminiResponse = await ai.models.generateContent({
-          model: "gemini-3.5-flash",
-          contents: prompt,
-        });
-        pitchText = geminiResponse.text || '';
-      } catch (geminiErr) {
-        console.warn('[AI Pitch] Gemini API fallback error, trying OpenAI:', geminiErr);
+        pitchText = await claudeText(prompt, { maxTokens: 400 });
+      } catch (claudeErr) {
+        console.warn('[AI Pitch] Claude error, trying OpenAI:', claudeErr);
       }
     }
 
