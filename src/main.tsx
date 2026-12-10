@@ -16,24 +16,20 @@ try {
   stripePromise = Promise.resolve(null);
 }
 
-// Register Service Worker for Offline Availability in Production
-if ('serviceWorker' in navigator && import.meta.env.PROD) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js').then(registration => {
-      console.log('SW registered: ', registration);
-    }).catch(registrationError => {
-      console.log('SW registration failed: ', registrationError);
-    });
-  });
-} else if ('serviceWorker' in navigator && import.meta.env.DEV) {
-  // Automatically clear any cached/active service workers in development to prevent stale caches
-  navigator.serviceWorker.getRegistrations().then(registrations => {
-    for (const registration of registrations) {
-      registration.unregister().then(() => {
-        console.log('Cleaned up stale dev Service Worker registration.');
-      });
-    }
-  });
+// Service worker policy (2026-12-04): we NO LONGER register a caching service
+// worker. The previous one cached the app shell and trapped returning users on
+// stale builds after each redeploy (the app failed to mount; users could not
+// even log out). We now proactively unregister any existing worker and clear
+// its caches on every load, so returning browsers self-heal. public/sw.js is a
+// no-op kill-switch that also unregisters itself for browsers whose old
+// registration auto-updates to it.
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.getRegistrations()
+    .then(registrations => registrations.forEach(r => r.unregister()))
+    .catch(() => { /* ignore */ });
+  if (typeof caches !== 'undefined') {
+    caches.keys().then(keys => keys.forEach(k => caches.delete(k))).catch(() => { /* ignore */ });
+  }
 }
 
 // Safe Initialization logic wrapper to execute rendering only after DOM elements are fully ready.
