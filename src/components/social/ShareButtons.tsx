@@ -11,6 +11,10 @@ import {
   Twitter,
   Music2,
   MessagesSquare,
+  Linkedin,
+  Mail,
+  Rss,
+  Image as ImageIcon,
   QrCode
 } from 'lucide-react';
 import { useState } from 'react';
@@ -44,6 +48,13 @@ export const ShareButtons = ({ url, title, className }: ShareButtonsProps) => {
 
   const encodedUrl = encodeURIComponent(url);
   const encodedTitle = encodeURIComponent(title);
+
+  // Tag each outbound share with UTM params so social traffic is attributable
+  // in analytics. Returns an already-encoded URL ready to drop into an intent.
+  const withUtm = (source: string) => {
+    const sep = url.includes('?') ? '&' : '?';
+    return encodeURIComponent(`${url}${sep}utm_source=${source}&utm_medium=social&utm_campaign=share`);
+  };
 
   const copyLink = async (silent = false) => {
     try {
@@ -113,7 +124,31 @@ export const ShareButtons = ({ url, title, className }: ShareButtonsProps) => {
       name: 'X',
       icon: Twitter,
       color: 'hover:text-zinc-300',
-      href: `https://twitter.com/intent/tweet?text=${encodedTitle}&url=${encodedUrl}`
+      href: `https://twitter.com/intent/tweet?text=${encodedTitle}&url=${withUtm('x')}`
+    },
+    {
+      name: 'LinkedIn',
+      icon: Linkedin,
+      color: 'hover:text-blue-400',
+      href: `https://www.linkedin.com/sharing/share-offsite/?url=${withUtm('linkedin')}`
+    },
+    {
+      name: 'Reddit',
+      icon: Rss,
+      color: 'hover:text-orange-500',
+      href: `https://www.reddit.com/submit?url=${withUtm('reddit')}&title=${encodedTitle}`
+    },
+    {
+      name: 'Pinterest',
+      icon: ImageIcon,
+      color: 'hover:text-red-400',
+      href: `https://pinterest.com/pin/create/button/?url=${withUtm('pinterest')}&description=${encodedTitle}`
+    },
+    {
+      name: 'Email',
+      icon: Mail,
+      color: 'hover:text-emerald-400',
+      href: `mailto:?subject=${encodedTitle}&body=${encodedTitle}%20${withUtm('email')}`
     }
   ];
 

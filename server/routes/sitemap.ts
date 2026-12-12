@@ -23,8 +23,17 @@ router.get('/sitemap.xml', async (req, res) => {
       <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
         <url><loc>${baseUrl}/</loc><priority>1.0</priority></url>
         <url><loc>${baseUrl}/marketplace</loc><priority>0.9</priority></url>
+        <url><loc>${baseUrl}/pricing</loc><priority>0.9</priority></url>
+        <url><loc>${baseUrl}/resources</loc><priority>0.9</priority></url>
+        <url><loc>${baseUrl}/charts</loc><priority>0.8</priority></url>
+        <url><loc>${baseUrl}/hire</loc><priority>0.8</priority></url>
         <url><loc>${baseUrl}/radio</loc><priority>0.8</priority></url>
         <url><loc>${baseUrl}/news</loc><priority>0.7</priority></url>
+        <url><loc>${baseUrl}/for-artists</loc><priority>0.7</priority></url>
+        <url><loc>${baseUrl}/for-podcasters</loc><priority>0.7</priority></url>
+        <url><loc>${baseUrl}/for-churches</loc><priority>0.7</priority></url>
+        <url><loc>${baseUrl}/for-coaches</loc><priority>0.7</priority></url>
+        <url><loc>${baseUrl}/for-creators</loc><priority>0.7</priority></url>
         <url><loc>${baseUrl}/discovery/trending</loc><priority>0.9</priority></url>
         <url><loc>${baseUrl}/discovery/releases</loc><priority>0.8</priority></url>
         

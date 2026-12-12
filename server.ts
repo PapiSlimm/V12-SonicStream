@@ -89,6 +89,7 @@ import assetsRouter from './server/routes/assets.js';
 import rssRouter from './server/routes/rss.js';
 import videoRouter from './server/routes/video.js';
 import sitemapRouter from './server/routes/sitemap.js';
+import { seoMetaMiddleware } from './server/services/seoMeta.js';
 import analyticsRouter from './server/routes/analytics.js';
 import brainRouter from './server/routes/brain.js';
 import legalRouter, { ingestionFirewall } from './server/routes/legal.js';
@@ -1313,7 +1314,10 @@ async function startServer(): Promise<void> {
     }
   } else {
     const distPath = path.join(process.cwd(), 'dist');
-    app.use(express.static(distPath, { maxAge: '1y', immutable: true }));
+    // index:false so the homepage and all SPA routes flow through the SEO
+    // meta-injection middleware; hashed assets are still served from disk.
+    app.use(express.static(distPath, { maxAge: '1y', immutable: true, index: false }));
+    app.get('*', seoMetaMiddleware);
     app.get('*', (_req, res) => res.sendFile(path.join(distPath, 'index.html')));
   }
 
