@@ -67,6 +67,7 @@ const LiveBroadcaster = lazy(() => import('../features/streaming/LiveBroadcaster
 const LiveViewer = lazy(() => import('../features/streaming/LiveViewer').then(m => ({ default: m.LiveViewer })));
 const SelectPlan = lazy(() => import('../features/subscriptions/SelectPlan').then(m => ({ default: m.SelectPlan })));
 const ResourceCenter = lazy(() => import('../features/resources/ResourceCenter').then(m => ({ default: m.ResourceCenter })));
+const VerifyEmail = lazy(() => import('../features/auth/VerifyEmail').then(m => ({ default: m.VerifyEmail })));
 const SonicRooms = lazy(() => import('../features/rooms/SonicRooms').then(m => ({ default: m.SonicRooms })));
 const MobileApp = lazy(() => import('../features/mobile/MobileApp').then(m => ({ default: m.MobileApp })));
 const CrmDashboard = lazy(() => import('../features/contact/CrmDashboard').then(m => ({ default: m.CrmDashboard })));
@@ -119,6 +120,7 @@ export const AppRouter = () => {
   if (needsPlan) {
     return (
       <Routes>
+        <Route path="/verify-email" element={wrap(<VerifyEmail />)} />
         <Route path="/select-plan" element={wrap(<SelectPlan />)} />
         <Route path="*" element={<Navigate to="/select-plan" />} />
       </Routes>
@@ -144,6 +146,7 @@ export const AppRouter = () => {
       <Route path="/privacy" element={wrap(<PrivacyPolicy />)} />
       <Route path="/pricing" element={wrap(<PricingPage />)} />
       <Route path="/resources" element={wrap(<ResourceCenter />)} />
+      <Route path="/verify-email" element={wrap(<VerifyEmail />)} />
 
       {/* SEO Dynamic Routes */}
       <Route path="/for-artists" element={wrap(<SegmentLandingPage segment="artists" />)} />
