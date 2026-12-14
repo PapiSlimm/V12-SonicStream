@@ -8,9 +8,11 @@ export class StripeService {
       if (!process.env.STRIPE_SECRET_KEY) {
         throw new Error('STRIPE_SECRET_KEY is not set. Add it to your environment variables.');
       }
-      this.stripe = new Stripe(process.env.STRIPE_SECRET_KEY, {
-        apiVersion: '2025-01-27' as any,
-      });
+      // No apiVersion pin: the hard-coded '2025-01-27' was rejected by Stripe
+      // ("Invalid Stripe API version"), which 400'd EVERY subscription checkout,
+      // the billing portal and Connect onboarding. Letting the SDK use the
+      // account's current default version (as platform.ts already does) fixes it.
+      this.stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
     }
     return this.stripe;
   }
