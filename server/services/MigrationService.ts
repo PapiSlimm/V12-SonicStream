@@ -1630,6 +1630,9 @@ export async function runMigrations(): Promise<void> {
   await execEach(`ALTER TABLE users ADD COLUMN onboarded INTEGER`).catch((e:any) => console.error("[MigrationService] block #62a failed:", e?.message));
   await execEach(`UPDATE users SET onboarded = 1 WHERE onboarded IS NULL`).catch((e:any) => console.error("[MigrationService] block #62b failed:", e?.message));
 
+  // ── Block #63 (2026-12-14): email verification token for signup confirm links ──
+  await execEach(`ALTER TABLE users ADD COLUMN email_verify_token TEXT`).catch((e:any) => console.error("[MigrationService] block #63 failed:", e?.message));
+
   console.log('[MigrationService] Database schema migrations completed successfully.');
 }
 

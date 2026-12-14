@@ -15,6 +15,8 @@ import { run, get } from '../../db.js';
 import { AppError } from '../../middleware/error.js';
 import { JWTService } from './jwt.service.js';
 import { authenticateToken, AuthRequest } from './auth.js';
+import { config } from '../../config.js';
+import { sendEmail } from '../social/notification.service.js';
 
 const router = Router();
 
@@ -55,7 +57,30 @@ const publicUser = (u: any) => ({
   subscriptionTier: u.subscriptionTier, isPro: u.isPro,
   avatarUrl: u.avatarUrl ?? u.avatar_url ?? null,
   onboarded: u.onboarded === 0 ? 0 : 1,
+  emailVerified: u.emailVerified ? 1 : 0,
 });
+
+/* ── email verification (2026-12-14) ──────────────────────────────────────
+   New signups get email_verified=0 and a token; we email a confirm link.
+   Non-blocking: nothing gates on email_verified, so this never stops a user
+   from signing up or buying a plan. sendEmail no-ops cleanly if SMTP is unset. */
+async function sendVerificationEmail(to: string, name: string, token: string): Promise<void> {
+  const base = (config.APP_URL && !config.APP_URL.includes('localhost')) ? config.APP_URL.replace(/\/+$/, '') : 'https://v12sonicstream.com';
+  const link = `${base}/verify-email?token=${encodeURIComponent(token)}`;
+  const safeName = String(name || 'there').replace(/[<>]/g, '');
+  const html = `
+    <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:520px;margin:0 auto;background:#0b0f1a;color:#e5e7eb;border-radius:16px;overflow:hidden;border:1px solid #1f2937">
+      <div style="padding:28px 28px 8px"><div style="font-weight:800;font-size:20px;letter-spacing:.04em;color:#fff">SonicStream</div></div>
+      <div style="padding:8px 28px 28px">
+        <h1 style="font-size:22px;color:#fff;margin:12px 0">Confirm your email</h1>
+        <p style="color:#9ca3af;line-height:1.6">Hi ${safeName}, welcome to SonicStream. Confirm this email address to secure your account — you can keep using the site in the meantime.</p>
+        <a href="${link}" style="display:inline-block;margin:18px 0;background:#10b981;color:#06251b;font-weight:800;text-decoration:none;padding:14px 22px;border-radius:12px">Confirm my email</a>
+        <p style="color:#6b7280;font-size:12px;line-height:1.6">Or paste this link into your browser:<br><span style="color:#9ca3af">${link}</span></p>
+        <p style="color:#6b7280;font-size:12px;margin-top:18px">If you didn't create a SonicStream account, you can ignore this email.</p>
+      </div>
+    </div>`;
+  await sendEmail(to, 'Confirm your SonicStream email', html);
+}
 
 /* ── POST /api/auth/register ───────────────────────────────────────────── */
 router.post('/register', async (req, res) => {
@@ -71,19 +96,23 @@ router.post('/register', async (req, res) => {
   const displayName = String(name || mail.split('@')[0]).slice(0, 80);
   const safeType = ['creator', 'artist', 'business', 'venue'].includes(userType) ? userType : 'creator';
 
+  const verifyToken = crypto.randomUUID().replace(/-/g, '');
   let uid: string;
   if (existing) {
     // Account pre-created by an old Firebase sync — claim it by setting a password.
     uid = existing.id;
-    await run('UPDATE users SET password = ?, name = COALESCE(name, ?) WHERE id = ?', [hash, displayName, uid]);
+    await run('UPDATE users SET password = ?, name = COALESCE(name, ?), email_verified = 0, email_verify_token = ? WHERE id = ?', [hash, displayName, verifyToken, uid]);
   } else {
     uid = 'u_' + crypto.randomUUID().replace(/-/g, '');
     await run(
-      `INSERT INTO users (id, email, name, password, user_type, is_pro, subscription_tier, email_verified, onboarded)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [uid, mail, displayName, hash, safeType, false, 'free', true, 0]
+      `INSERT INTO users (id, email, name, password, user_type, is_pro, subscription_tier, email_verified, email_verify_token, onboarded)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [uid, mail, displayName, hash, safeType, false, 'free', false, verifyToken, 0]
     );
   }
+  // Non-blocking: send a confirm-your-email link. Registration returns success
+  // regardless of SMTP state, so a mail hiccup never blocks signup or purchase.
+  sendVerificationEmail(mail, displayName, verifyToken).catch((e: any) => console.error('[verify-email] send failed:', e?.message));
   const user = await get<any>('SELECT * FROM users WHERE id = ?', [uid]);
   res.status(201).json({ ...issueTokens(uid, mail), user: publicUser(user) });
 });
@@ -119,6 +148,27 @@ router.get('/me', authenticateToken, async (req: AuthRequest, res) => {
   const user = await get<any>('SELECT * FROM users WHERE id = ?', [req.user?.id]);
   if (!user) throw new AppError('User not found', 404);
   res.json(publicUser(user));
+});
+
+/* ── POST /api/auth/verify-email — consumes a token from the emailed link ── */
+router.post('/verify-email', async (req, res) => {
+  const token = String(req.body?.token || '').trim();
+  if (!token) throw new AppError('Verification token is required', 400);
+  const u = await get<any>('SELECT id FROM users WHERE email_verify_token = ?', [token]);
+  if (!u) throw new AppError('This verification link is invalid or has already been used.', 400);
+  await run('UPDATE users SET email_verified = 1, email_verify_token = NULL WHERE id = ?', [u.id]);
+  res.json({ success: true });
+});
+
+/* ── POST /api/auth/resend-verification — re-send the link to the logged-in user ── */
+router.post('/resend-verification', authenticateToken, async (req: AuthRequest, res) => {
+  const u = await get<any>('SELECT email, name, email_verified FROM users WHERE id = ?', [req.user?.id]);
+  if (!u) throw new AppError('User not found', 404);
+  if (u.emailVerified) return res.json({ success: true, alreadyVerified: true });
+  const token = crypto.randomUUID().replace(/-/g, '');
+  await run('UPDATE users SET email_verify_token = ? WHERE id = ?', [token, req.user?.id]);
+  sendVerificationEmail(u.email, u.name, token).catch((e: any) => console.error('[verify-email] resend failed:', e?.message));
+  res.json({ success: true });
 });
 
 export default router;
