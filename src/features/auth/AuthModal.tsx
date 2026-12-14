@@ -52,19 +52,23 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'signin' }: AuthModal
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[100] overflow-y-auto">
       <motion.div 
         initial={{ opacity: 0 }} 
         animate={{ opacity: 1 }} 
         exit={{ opacity: 0 }}
         onClick={onClose}
-        className="absolute inset-0 bg-black/80 backdrop-blur-sm" 
+        className="fixed inset-0 bg-black/80 backdrop-blur-sm" 
       />
+      {/* Scroll wrapper: centers the card, but lets the whole dialog scroll when
+          it is taller than the viewport (tall signup form, zoomed-in, or short
+          screens) so the Create Account button is always reachable. */}
+      <div className="relative min-h-full flex items-center justify-center p-4">
       <motion.div 
         initial={{ scale: 0.95, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
         exit={{ scale: 0.95, opacity: 0 }}
-        className="relative w-full max-w-md bg-zinc-900 border border-white/10 rounded-3xl p-8 shadow-2xl"
+        className="relative w-full max-w-md bg-zinc-900 border border-white/10 rounded-3xl p-6 sm:p-8 shadow-2xl my-6"
       >
         <button onClick={onClose} className="absolute top-6 right-6 text-zinc-500 hover:text-white"><X size={20} /></button>
         <div className="space-y-6">
@@ -179,6 +183,7 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'signin' }: AuthModal
           </div>
         </div>
       </motion.div>
+      </div>
     </div>
   );
 };
