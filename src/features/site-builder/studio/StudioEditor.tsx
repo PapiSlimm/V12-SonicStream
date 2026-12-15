@@ -31,7 +31,9 @@ import {
 
 const authHeaders = () => ({
   'Content-Type': 'application/json',
-  Authorization: `Bearer ${localStorage.getItem('token') || ''}`,
+  // SONIC AUTH stores the JWT under 'sonic_token'. Reading 'token' sent an empty
+  // Bearer on every /api/site-builder call, 401ing the entire Studio builder.
+  Authorization: `Bearer ${localStorage.getItem('sonic_token') || localStorage.getItem('token') || ''}`,
 });
 const api = async (path: string, init?: RequestInit) => {
   const res = await fetch(`/api/site-builder${path}`, { headers: authHeaders(), ...init });
