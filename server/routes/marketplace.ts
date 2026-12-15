@@ -96,13 +96,9 @@ router.get('/products/:id/reviews', async (req, res) => {
     [id]
   );
   
-  const fallbackReviews = [
-    { id: 'rev_1', reviewer_name: 'Alex River', rating: 5, comment: 'Phenomenal quality! Ships fast and feels very high-end.', created_at: '2126-05-10' },
-    { id: 'rev_2', reviewer_name: 'Jamie Fox', rating: 4, comment: 'Beautiful print! The artwork matches the music flawlessly.', created_at: '2126-06-02' }
-  ];
-
-  const results = realReviews.length > 0 ? realReviews : fallbackReviews;
-  const averageRating = results.reduce((sum: number, r: any) => sum + r.rating, 0) / results.length;
+  // Honest empty state — never fabricate reviews (deceptive + an FTC risk).
+  const results = realReviews;
+  const averageRating = results.length ? results.reduce((sum: number, r: any) => sum + r.rating, 0) / results.length : 0;
 
   res.json({
     productId: id,
@@ -158,13 +154,8 @@ router.get('/vendors/:id/reviews', async (req, res) => {
     [id]
   );
 
-  const fallbackReviews = [
-    { id: 'vrev_1', vendor_id: id, user_id: 'usr_1', rating: 5, comment: 'Exceptional artist with premium physical distributions.', created_at: '2126-04-12' },
-    { id: 'vrev_2', vendor_id: id, user_id: 'usr_2', rating: 4, comment: 'Great communication and prompt high-fidelity deliveries.', created_at: '2126-05-01' }
-  ];
-
-  const results = realReviews.length > 0 ? realReviews : fallbackReviews;
-  const averageRating = results.reduce((sum: number, r: any) => sum + r.rating, 0) / results.length;
+  const results = realReviews;
+  const averageRating = results.length ? results.reduce((sum: number, r: any) => sum + r.rating, 0) / results.length : 0;
 
   res.json({ vendorId: id, reviews: results, averageRating: Math.round(averageRating * 10) / 10 });
 });
@@ -355,10 +346,10 @@ router.get('/vendors/:id/stats', async (req, res) => {
     [id]
   );
 
-  const totalReviews = realReviews.length || 2; // with fallback
+  const totalReviews = realReviews.length;
   const averageRating = realReviews.length > 0 
     ? realReviews.reduce((sum, r) => sum + r.rating, 0) / realReviews.length
-    : 4.5;
+    : 0;
 
   res.json({
     success: true,
@@ -366,11 +357,11 @@ router.get('/vendors/:id/stats', async (req, res) => {
     averageRating: Math.round(averageRating * 10) / 10,
     totalReviews,
     ratingDistribution: {
-      5: realReviews.filter(r => r.rating === 5).length || 1,
-      4: realReviews.filter(r => r.rating === 4).length || 1,
-      3: realReviews.filter(r => r.rating === 3).length || 0,
-      2: realReviews.filter(r => r.rating === 2).length || 0,
-      1: realReviews.filter(r => r.rating === 1).length || 0,
+      5: realReviews.filter(r => r.rating === 5).length,
+      4: realReviews.filter(r => r.rating === 4).length,
+      3: realReviews.filter(r => r.rating === 3).length,
+      2: realReviews.filter(r => r.rating === 2).length,
+      1: realReviews.filter(r => r.rating === 1).length,
     }
   });
 });
@@ -452,9 +443,11 @@ router.get('/search', async (req, res) => {
   const searchQuery = `%${query || ''}%`;
   
   // Search through physical and digital tracks/products dynamically
+  // Search the real product shelf (bst_products), not the empty print_products table.
   const products = await all<any>(`
-    SELECT * FROM print_products 
-    WHERE name LIKE ? OR description LIKE ?
+    SELECT * FROM bst_products 
+    WHERE status = 'published' AND (name LIKE ? OR description LIKE ?)
+    ORDER BY created_at DESC
     LIMIT ?
   `, [searchQuery, searchQuery, parseInt(limit as string || '20', 10)]);
 
@@ -475,8 +468,7 @@ router.get('/search', async (req, res) => {
 
     return {
       ...prod,
-      relevanceScore,
-      rating: 4.8 // high quality print guarantee rating
+      relevanceScore
     };
   }).sort((a: any, b: any) => b.relevanceScore - a.relevanceScore);
 
