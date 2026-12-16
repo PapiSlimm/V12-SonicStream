@@ -14,6 +14,7 @@ import { getWritablePath, getGCSBucket, uploadToGCS } from '../../utils/storage.
 import { addFFmpegJob, addMasteringJob } from '../../jobs.js';
 
 import { eventBus, EVENTS } from '../../services/EventBus.js';
+import { readPolicy, decidePublication } from '../../governance/release-gate.js';
 
 const router = Router();
 const upload = multer({ dest: getWritablePath('uploads/temp/') });
@@ -152,9 +153,22 @@ router.post('/upload', authenticateToken, requireArtist, revenueBlocker, upload.
   const isrc = req.body.isrc || generateIsrc();
   const relativePath = `/${req.file.path.replace(/\\/g, '/')}`;
   
+
+  // The release gate — the ONE place a track becomes public. Publication to
+  // this feed is a release under §13.3(1); before this existed, three call
+  // sites each decided `live` on their own and the moderation queue could
+  // never receive anything.
+  const decision = decidePublication(
+    { actorVerified: Boolean(req.user?.isVerified), actorId: req.user?.id ?? null },
+    readPolicy(),
+  );
+  if (decision.status === null) {
+    throw new AppError(`${decision.reason} ${decision.humanPath}`, 451);
+  }
+
   const result = await run(
     'INSERT INTO tracks (owner_user_id, primary_artist_id, display_artist_name, user_id, artist, title, genre, price, is_video, status, file_url, stream_url, isrc, moderation_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    [req.user?.id, req.user?.id, req.body.displayArtistName || req.user?.name, req.user?.id, req.user?.name, title, genre, price, isVideo ? 1 : 0, 'live', relativePath, relativePath, isrc, req.user?.isVerified ? 'verified_creator' : 'pending']
+    [req.user?.id, req.user?.id, req.body.displayArtistName || req.user?.name, req.user?.id, req.user?.name, title, genre, price, isVideo ? 1 : 0, decision.status ?? 'pending', relativePath, relativePath, isrc, req.user?.isVerified ? 'verified_creator' : 'pending']
   );
 
   const trackId = result.lastID;
@@ -198,9 +212,22 @@ router.post('/', authenticateToken, requireArtist, upload.single('file'), async 
   // Store the relative path for serving
   const relativePath = `/${req.file.path.replace(/\\/g, '/')}`;
   
+
+  // The release gate — the ONE place a track becomes public. Publication to
+  // this feed is a release under §13.3(1); before this existed, three call
+  // sites each decided `live` on their own and the moderation queue could
+  // never receive anything.
+  const decision = decidePublication(
+    { actorVerified: Boolean(req.user?.isVerified), actorId: req.user?.id ?? null },
+    readPolicy(),
+  );
+  if (decision.status === null) {
+    throw new AppError(`${decision.reason} ${decision.humanPath}`, 451);
+  }
+
   const result = await run(
     'INSERT INTO tracks (owner_user_id, primary_artist_id, display_artist_name, user_id, artist, title, genre, price, is_video, status, file_url, stream_url, isrc, moderation_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    [req.user?.id, req.user?.id, validated.displayArtistName || req.user?.name, req.user?.id, req.user?.name, validated.title, validated.genre, validated.price, validated.isVideo ? 1 : 0, 'live', relativePath, relativePath, isrc, req.user?.isVerified ? 'verified_creator' : 'pending']
+    [req.user?.id, req.user?.id, validated.displayArtistName || req.user?.name, req.user?.id, req.user?.name, validated.title, validated.genre, validated.price, validated.isVideo ? 1 : 0, decision.status ?? 'pending', relativePath, relativePath, isrc, req.user?.isVerified ? 'verified_creator' : 'pending']
   );
 
   const trackId = result.lastID;
