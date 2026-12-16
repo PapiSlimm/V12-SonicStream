@@ -123,8 +123,10 @@ router.post('/sso', authenticateToken, async (req: AuthRequest, res) => {
   if (!ent.has(slug)) throw new AppError('You do not have access to this app yet', 403);
 
   // Same JWT_SECRET → valid at the target app, which shadow-creates the user.
+  // `aud: v12-ecosystem` marks this as a cross-app handoff token. Apps that don't
+  // verify audience ignore it; apps that do (e.g. RM PM) accept this audience.
   const token = JWTService.generateToken(
-    { uid: String(req.user!.id), email: String(req.user!.email || ''), type: 'access' },
+    { uid: String(req.user!.id), email: String(req.user!.email || ''), type: 'access', aud: 'v12-ecosystem' } as any,
     '5m'
   );
   const sep = app.url.includes('?') ? '&' : '?';
