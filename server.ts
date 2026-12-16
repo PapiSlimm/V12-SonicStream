@@ -100,6 +100,7 @@ import tenantRouter from './server/routes/tenants.js';
 import ecosystemRouter, { ecosystemWebhookHandler } from './server/routes/ecosystem.js';
 import { createRmpmIntake } from './server/v12-rmpm-intake.js';
 import { rateLimit as customRateLimit } from './server/middleware/rateLimit.js';
+import { assertIdentity, describeIdentityAtBoot, IdentityError } from './server/ecosystem/identity.js';
 
 let io: Server;
 let httpServer: http.Server | null = null;
@@ -1313,6 +1314,22 @@ async function initializeServices(): Promise<void> {
 }
 
 async function startServer(): Promise<void> {
+  // Who are we, and does the ecosystem agree? Checked BEFORE anything is
+  // registered or listening, and fatal — an application running with an
+  // identity the registry does not recognise, or believing it holds authority
+  // it was never granted, does not fail here. It fails at the first call that
+  // needed the authority, which is later and somewhere else.
+  try {
+    const identity = assertIdentity();
+    console.log(describeIdentityAtBoot(identity));
+  } catch (err) {
+    const e = err as IdentityError;
+    console.error('[ecosystem] CONSTITUTIONAL IDENTITY FAILURE');
+    console.error(`[ecosystem] ${e.message}`);
+    if (e.humanPath) console.error(`[ecosystem] ${e.humanPath}`);
+    process.exit(1);
+  }
+
   registry.resetStateFile();
 
   registry.register('stripe', {
