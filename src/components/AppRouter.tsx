@@ -72,6 +72,7 @@ const SonicRooms = lazy(() => import('../features/rooms/SonicRooms').then(m => (
 const MobileApp = lazy(() => import('../features/mobile/MobileApp').then(m => ({ default: m.MobileApp })));
 const CrmDashboard = lazy(() => import('../features/contact/CrmDashboard').then(m => ({ default: m.CrmDashboard })));
 const AiAcquisitionHub = lazy(() => import('../features/ai-acquisition/AiAcquisitionHub').then(m => ({ default: m.AiAcquisitionHub })));
+const EcosystemHub = lazy(() => import('../features/ecosystem/EcosystemHub').then(m => ({ default: m.EcosystemHub })));
 
 // SEO Pages
 const ArtistSEOPage = lazy(() => import('../features/seo/ArtistSEOPage').then(m => ({ default: m.ArtistSEOPage })));
@@ -258,6 +259,10 @@ export const AppRouter = () => {
       <Route 
         path="/rooms" 
         element={isTierUser ? wrap(<SonicRooms />) : <Navigate to="/" />} 
+      />
+      <Route 
+        path="/ecosystem" 
+        element={isTierUser ? wrap(<EcosystemHub />) : <Navigate to="/" />} 
       />
 
       {/* Admin Routes */}

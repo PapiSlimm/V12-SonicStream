@@ -95,8 +95,12 @@ import brainRouter from './server/routes/brain.js';
 import legalRouter, { ingestionFirewall } from './server/routes/legal.js';
 import bandcampWebhookRouter from './server/routes/bandcamp-webhook.js';
 import stripeWebhookRouter from './server/routes/webhooks.js';
+import { createRmpmIntake } from './server/v12-rmpm-intake.js';
+import { createFeedIntake } from './server/v12-feed-intake.js';
+import { eventBus } from './server/services/EventBus.js';
 import marketplaceRouter from './server/routes/marketplace.js';
 import tenantRouter from './server/routes/tenants.js';
+import ecosystemRouter from './server/routes/ecosystem.js';
 import { rateLimit as customRateLimit } from './server/middleware/rateLimit.js';
 
 let io: Server;
@@ -106,6 +110,60 @@ function initApp(app: Express) {
   // 1. VERY TOP: Stripe/Bandcamp Webhooks need raw body
   app.post('/api/bandcamp/webhook', express.raw({ type: 'application/json' }), bandcampWebhookRouter);
   app.post('/api/webhooks/stripe', express.raw({ type: 'application/json' }), stripeWebhookRouter);
+
+  // R.M.P.M's intake, mounted here for the same reason the two webhooks above
+  // are: it verifies a signature over the RAW body, so it has to see the body
+  // before express.json() reshapes it. Below that line the signature can never
+  // verify, and the failure reads as a credential problem rather than an
+  // ordering one.
+  //
+  // Mounted at /api, in front of this application's own /api routes, and that
+  // is safe by construction: the intake attaches express.raw() PER ROUTE
+  // rather than with router.use(), so anything that is not one of its five
+  // operations falls straight through to the routers below with its body
+  // untouched.
+  //
+  // Without this, R.M.P.M's calls reached a 404 — and on a single-page app the
+  // SPA catch-all turns that 404 into a 200 with an HTML body, so the caller
+  // throws while parsing JSON and the error names the wrong layer entirely.
+  //
+  // The secret resolves from V12_RMPM_WEBHOOK_SECRET, falling back to
+  // V12_WEBHOOK_SECRET or ECOSYSTEM_SECRET. It must be the same string set as
+  // SONICSTREAM_SIGNING_SECRET in R.M.P.M.
+  app.use('/api', createRmpmIntake({
+    serviceId: 'sonicstream',
+    // Only R.M.P.M may call these operations. The default is "anyone holding
+    // a shared secret", which is wider than this application needs.
+    allowedSenders: ['rmpm'],
+    // R.M.P.M signs every call with v2 AND sends a v1 signature beside it so
+    // unmigrated peers keep working. Naming it here refuses the v1 downgrade
+    // from the very first request, which the adoption ratchet cannot do on
+    // its own — nothing is on file before a peer's first call.
+    //
+    // If these endpoints ever answer 401 with a verified-looking v2 signature,
+    // this line is the first thing to relax, and the fact that it was
+    // deliberate is the reason it is written down here.
+    requireV2: ['rmpm'],
+  }));
+
+  // V12 ecosystem feed intake (ShowcaseHub, Sociofy, CEOS and other peers).
+  // Signed envelopes only (V12-Signature over the RAW body), so it is mounted
+  // before express.json(). The router attaches its own raw parser to POST
+  // /events only. GET /inbox is closed to the public: it is not an API for
+  // browsers, and the inbox is readable on disk and in logs.
+  // Secret: V12_<SENDER>_WEBHOOK_SECRET, V12_SONICSTREAM_WEBHOOK_SECRET,
+  // V12_WEBHOOK_SECRET or ECOSYSTEM_SECRET (32+ chars). None set = refuse all.
+  app.use('/api/ecosystem/feed', (req, res, next) => {
+    if (req.method !== 'POST') return res.status(404).json({ error: 'Not found' });
+    next();
+  }, createFeedIntake({
+    serviceId: 'sonicstream',
+    inboxFile: getWritablePath('ecosystem-inbox.jsonl'),
+    onEvent: (env) => {
+      logger.info(`[Ecosystem] ${env.type} from ${env.source} (${env.id})`);
+      eventBus.emit('ecosystem.feed.received', { envelope: env });
+    },
+  }));
 
   // Trust proxy for rate limiter
   app.set('trust proxy', 1);
@@ -459,6 +517,11 @@ function initRoutes(app: Express) {
   app.use('/api/legal', legalRouter);
   app.use('/api/marketplace', customRateLimit({ max: 60 }), marketplaceRouter);
   app.use('/api/tenants', customRateLimit({ max: 60 }), tenantRouter);
+
+  // V12 Ecosystem Connect: cross-app registry, entitlements and SSO handoff.
+  // Mounted AFTER /api/ecosystem/feed (signed intake, registered earlier) so the
+  // feed path keeps precedence; this router owns /apps, /entitlements, /sso, etc.
+  app.use('/api/ecosystem', customRateLimit({ max: 60 }), ecosystemRouter);
 
   // ── 2026-09-21 audit fix: these six routers were imported but NEVER mounted —
   // the platform's entire finance + social layer was dark, and every UI

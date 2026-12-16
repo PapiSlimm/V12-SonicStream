@@ -18,7 +18,8 @@ import {
   Book,
   Users,
   Video,
-  Smartphone
+  Smartphone,
+  LayoutGrid
 } from 'lucide-react';
 
 export interface NavItem {
@@ -54,6 +55,7 @@ export const FEATURE_NAV_ITEMS: NavItem[] = [
   { id: 'affiliate', label: 'Affiliates', icon: Users, path: '/affiliate', feature: 'AFFILIATE' },
   { id: 'news', label: 'News Wall', icon: Zap, path: '/news' },
   { id: 'rooms', label: 'SonicRooms', icon: Headphones, path: '/rooms' },
+  { id: 'ecosystem', label: 'V12 Ecosystem', icon: LayoutGrid, path: '/ecosystem' },
 ];
 
 export const ADMIN_NAV_ITEMS: NavItem[] = [
