@@ -1633,6 +1633,17 @@ export async function runMigrations(): Promise<void> {
   // ── Block #63 (2026-12-14): email verification token for signup confirm links ──
   await execEach(`ALTER TABLE users ADD COLUMN email_verify_token TEXT`).catch((e:any) => console.error("[MigrationService] block #63 failed:", e?.message));
 
+  // ── Block #64 (2026-12-15): V12 ecosystem signed bus ────────────────────
+  // ecosystem_links: my events promoted to a peer (RadiusIQ proximity campaigns), one row per
+  // (peer, external_ref) so a repeat promote is idempotent. ecosystem_inbox: verified, de-duplicated
+  // webhooks from peers (hub, RadiusIQ ...). Portable SQL (SQLite + Postgres).
+  await execEach(`CREATE TABLE IF NOT EXISTS ecosystem_links (
+      peer TEXT NOT NULL, external_ref TEXT NOT NULL, event_id TEXT, user_id TEXT NOT NULL,
+      remote_id TEXT, status TEXT, created_at TEXT NOT NULL, PRIMARY KEY (peer, external_ref))`).catch((e:any) => console.error("[MigrationService] block #64a failed:", e?.message));
+  await execEach(`CREATE INDEX IF NOT EXISTS idx_ecosystem_links_user ON ecosystem_links(user_id)`).catch((e:any) => console.error("[MigrationService] block #64b failed:", e?.message));
+  await execEach(`CREATE TABLE IF NOT EXISTS ecosystem_inbox (
+      id TEXT PRIMARY KEY, source TEXT NOT NULL, event_type TEXT NOT NULL, payload_json TEXT NOT NULL, received_at TEXT NOT NULL)`).catch((e:any) => console.error("[MigrationService] block #64c failed:", e?.message));
+
   console.log('[MigrationService] Database schema migrations completed successfully.');
 }
 

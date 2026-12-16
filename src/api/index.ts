@@ -102,6 +102,13 @@ export const api = {
     delete: (id: string) => apiFetch<{ success: boolean }>(`/api/events/${id}`, { method: 'DELETE' })
   },
 
+  // V12 ecosystem: promote my events to people nearby through RadiusIQ (server/routes/ecosystem.ts)
+  ecosystem: {
+    promoteNearby: (body: { eventId: string; zipCode: string; latitude?: number; longitude?: number; radiusMiles?: number; description?: string }) =>
+      apiFetch<{ ok: boolean; campaignId: number; status: string; deduplicated: boolean; radiusMiles: number; next?: string }>('/api/ecosystem/radiusiq/promote', { method: 'POST', ...json(body) }),
+    nearbyStats: () => apiFetch<{ campaigns: Array<{ eventId: string; found: boolean; campaignId?: number; status?: string; nearbyVisits?: number; offersClaimed?: number; offersRedeemed?: number }> }>('/api/ecosystem/radiusiq/stats'),
+  },
+
   stats: {
     get: () => apiFetch<Stats>('/api/stats')
   },

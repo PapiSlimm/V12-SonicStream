@@ -229,10 +229,22 @@ export function get<T = any>(sql?: string, params: any[] = []): any {
   return getOne<T>(sql, params);
 }
 
+/**
+ * Postgres has no implicit "last insert id": an INSERT without RETURNING yields no rows, so every
+ * `run(INSERT ...).lastID` was null on Postgres (production) while it worked on SQLite (dev) — e.g.
+ * POST /api/events created the row and then answered with an empty body. Append RETURNING * to plain
+ * INSERTs so lastID is populated on both engines (works for any table; rows without `id` just give null).
+ */
+export function withReturning(pgSql: string): string {
+  const trimmed = pgSql.replace(/;\s*$/, '');
+  if (!/^\s*INSERT\s/i.test(trimmed) || /\bRETURNING\b/i.test(trimmed)) return pgSql;
+  return `${trimmed} RETURNING *`;
+}
+
 export async function run(sql: string, params: any[] = []): Promise<any> {
   const dbInstance = await ensureDB();
   if (isPg) {
-    const pgSql = mapQueryPlaceholders(sql);
+    const pgSql = withReturning(mapQueryPlaceholders(sql));
     const result = await dbInstance.query(pgSql, pgParams(params));
     return {
       lastID: result.rows?.[0]?.id || null,
@@ -313,7 +325,7 @@ export async function transaction<T>(callback: (tx: any) => Promise<T>): Promise
           return snakeToCamel(r.rows) as U[];
         },
         run: async (sql: string, params: any[] = []) => {
-          const pgSql = mapQueryPlaceholders(sql);
+          const pgSql = withReturning(mapQueryPlaceholders(sql));
           const r = await client.query(pgSql, pgParams(params));
           return {
             lastID: r.rows?.[0]?.id || null,

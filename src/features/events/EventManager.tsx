@@ -21,6 +21,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { format } from 'date-fns';
 import { cn } from '../../utils/cn';
 import { TicketManager } from './TicketManager';
+import { RadiusPromoteModal } from './RadiusPromoteModal';
 import { api } from '../../api';
 import { Venue, SonicEvent } from '../../types';
 import { toast } from 'react-hot-toast';
@@ -47,6 +48,14 @@ export const EventManager: React.FC = () => {
   });
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
+  const [promoteEvent, setPromoteEvent] = useState<SonicEvent | null>(null);
+  const [nearby, setNearby] = useState<Record<string, { status?: string; nearbyVisits?: number; offersClaimed?: number; offersRedeemed?: number }>>({});
+
+  // RadiusIQ (V12 ecosystem) results for events promoted to people nearby. Silent when unconfigured.
+  type NearbyRow = { eventId: string; found: boolean; status?: string; nearbyVisits?: number; offersClaimed?: number; offersRedeemed?: number };
+  const loadNearby = () => api.ecosystem.nearbyStats()
+    .then((r: { campaigns: NearbyRow[] }) => setNearby(Object.fromEntries(r.campaigns.filter((c: NearbyRow) => c.found).map((c: NearbyRow) => [String(c.eventId), c]))))
+    .catch(() => undefined);
 
   const fetchData = async () => {
     setLoading(true);
@@ -67,6 +76,7 @@ export const EventManager: React.FC = () => {
 
   useEffect(() => {
     fetchData();
+    loadNearby();
   }, []);
 
   const filteredEvents = events.filter(event => {
@@ -282,6 +292,16 @@ export const EventManager: React.FC = () => {
                           <p className="text-[10px] font-black uppercase tracking-widest text-zinc-500 italic font-serif">Ticket Price</p>
                           <p className="text-3xl font-black font-mono text-emerald-400">${event.price.toLocaleString()}</p>
                         </div>
+                        {nearby[String(event.id)] ? (
+                          <div className="text-right text-[10px] font-black uppercase tracking-widest text-emerald-400" aria-label="RadiusIQ local promo results">
+                            RadiusIQ · {nearby[String(event.id)].status}<br />
+                            <span className="text-zinc-400">{nearby[String(event.id)].nearbyVisits ?? 0} nearby · {nearby[String(event.id)].offersClaimed ?? 0} claimed · {nearby[String(event.id)].offersRedeemed ?? 0} redeemed</span>
+                          </div>
+                        ) : (
+                          <button onClick={() => setPromoteEvent(event)} className="px-4 py-3 bg-emerald-500/10 border border-emerald-500/30 rounded-2xl text-[10px] font-black uppercase tracking-widest text-emerald-400 hover:bg-emerald-500/20 transition-all">
+                            Promote nearby
+                          </button>
+                        )}
                         <button className="p-4 bg-white/5 border border-white/10 rounded-2xl hover:bg-white/10 transition-all">
                           <ChevronRight size={24} className="text-zinc-400" />
                         </button>
@@ -651,6 +671,7 @@ export const EventManager: React.FC = () => {
           </motion.div>
         )}
       </AnimatePresence>
+      {promoteEvent && <RadiusPromoteModal event={promoteEvent} onClose={() => setPromoteEvent(null)} onDone={loadNearby} />}
     </div>
   );
 };

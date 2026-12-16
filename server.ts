@@ -97,6 +97,7 @@ import bandcampWebhookRouter from './server/routes/bandcamp-webhook.js';
 import stripeWebhookRouter from './server/routes/webhooks.js';
 import marketplaceRouter from './server/routes/marketplace.js';
 import tenantRouter from './server/routes/tenants.js';
+import ecosystemRouter, { ecosystemWebhookHandler } from './server/routes/ecosystem.js';
 import { rateLimit as customRateLimit } from './server/middleware/rateLimit.js';
 
 let io: Server;
@@ -106,6 +107,8 @@ function initApp(app: Express) {
   // 1. VERY TOP: Stripe/Bandcamp Webhooks need raw body
   app.post('/api/bandcamp/webhook', express.raw({ type: 'application/json' }), bandcampWebhookRouter);
   app.post('/api/webhooks/stripe', express.raw({ type: 'application/json' }), stripeWebhookRouter);
+  // V12 ecosystem webhooks are signed over the raw bytes (V12-Signature) — must precede express.json.
+  app.post('/api/ecosystem/webhook', customRateLimit({ max: 120 }), express.raw({ type: '*/*', limit: '256kb' }), ecosystemWebhookHandler);
 
   // Trust proxy for rate limiter
   app.set('trust proxy', 1);
@@ -496,6 +499,8 @@ function initRoutes(app: Express) {
   app.use('/api/bookings', bookingsRouter);
   app.use('/api/notifications', notificationsRouter);
   app.use('/api/events', eventsRouter);
+  // V12 ecosystem signed bus: hub, RadiusIQ and the other V12 apps (server/routes/ecosystem.ts)
+  app.use('/api/ecosystem', customRateLimit({ max: 60 }), ecosystemRouter);
 
   // Platform extras — closes the remaining dead client namespaces (stats,
   // support, email-logs, site-builder, distribution, venues, digital download,
