@@ -7,6 +7,22 @@ import { Elements } from '@stripe/react-stripe-js';
 import { loadStripe } from '@stripe/stripe-js';
 import { ErrorBoundary } from './components/ErrorBoundary';
 
+// V12 Ecosystem SSO: if another V12 app handed this user off with ?v12_sso=<token>,
+// adopt it as our session token before anything reads auth, then clean the URL.
+// SonicStream signs/verifies with the shared JWT_SECRET, so a peer's handoff token
+// is immediately a valid SonicStream session (the user is auto-provisioned on first use).
+(function consumeV12Sso() {
+  try {
+    const url = new URL(window.location.href);
+    const t = url.searchParams.get('v12_sso');
+    if (t) {
+      localStorage.setItem('sonic_token', t);
+      url.searchParams.delete('v12_sso');
+      window.history.replaceState({}, '', url.toString());
+    }
+  } catch { /* storage/URL unavailable — ignore */ }
+})();
+
 let stripePromise: any;
 try {
   const stripePublishableKey = import.meta.env.VITE_STRIPE_PUBLISHABLE_KEY || 'pk_test_51P4B2vH6oJuJzK7Fp8oK9L7mNs8vR9tX1yZ3xW5vU7tS9rQ7pB6aC5dE4fG3hI2jK1lM0nO9pP8qQ7rR6sS5tT4uU3vV2wW1xX0yP';
