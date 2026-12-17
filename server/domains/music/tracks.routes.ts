@@ -158,8 +158,13 @@ router.post('/upload', authenticateToken, requireArtist, revenueBlocker, upload.
   // this feed is a release under §13.3(1); before this existed, three call
   // sites each decided `live` on their own and the moderation queue could
   // never receive anything.
+  // AuthRequest.user does not DECLARE isVerified, though the token carries it
+  // at runtime — which is why the INSERT below is already one of this file's
+  // sixteen TS2339s. Read it through an explicit narrow type so the gate adds
+  // no new type errors to a file that has plenty.
+  const actor = req.user as (NonNullable<typeof req.user> & { isVerified?: boolean }) | undefined;
   const decision = decidePublication(
-    { actorVerified: Boolean(req.user?.isVerified), actorId: req.user?.id ?? null },
+    { actorVerified: Boolean(actor?.isVerified), actorId: actor?.id ?? null },
     readPolicy(),
   );
   if (decision.status === null) {
@@ -217,8 +222,13 @@ router.post('/', authenticateToken, requireArtist, upload.single('file'), async 
   // this feed is a release under §13.3(1); before this existed, three call
   // sites each decided `live` on their own and the moderation queue could
   // never receive anything.
+  // AuthRequest.user does not DECLARE isVerified, though the token carries it
+  // at runtime — which is why the INSERT below is already one of this file's
+  // sixteen TS2339s. Read it through an explicit narrow type so the gate adds
+  // no new type errors to a file that has plenty.
+  const actor = req.user as (NonNullable<typeof req.user> & { isVerified?: boolean }) | undefined;
   const decision = decidePublication(
-    { actorVerified: Boolean(req.user?.isVerified), actorId: req.user?.id ?? null },
+    { actorVerified: Boolean(actor?.isVerified), actorId: actor?.id ?? null },
     readPolicy(),
   );
   if (decision.status === null) {
