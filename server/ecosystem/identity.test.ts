@@ -16,7 +16,7 @@ import {
   IdentityError,
   REQUIRED_SCOPES,
   DEFAULT_APP_ID,
-} from './identity.ts';
+} from './identity.js';
 import { APP_REGISTRY, SCOPE_GRANTS } from '@v12/ledger-protocol';
 
 /** node:assert's throws() returns nothing, so capture the error to inspect it. */

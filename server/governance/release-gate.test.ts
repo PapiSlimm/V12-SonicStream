@@ -17,7 +17,7 @@ import {
   describePolicyAtBoot,
   RELEASE_POLICIES,
   type ReleasePolicy,
-} from '../server/governance/release-gate.ts';
+} from './release-gate.js';
 
 const verified = { actorVerified: true, actorId: 'u1', title: 'T' };
 const unverified = { actorVerified: false, actorId: 'u2', title: 'T' };
