@@ -6,6 +6,7 @@ import {
   User, 
   Settings, 
   LogOut,
+  CreditCard,
   Grid,
   ChevronDown,
   Layout,
@@ -23,10 +24,13 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useOverlayStore } from '../state/overlay.store';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
+import { toast } from 'react-hot-toast';
+import { openBillingPortal } from '../../lib/billingPortal';
 
 export const Topbar = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
   const initialQuery = searchParams.get('q') || '';
   const [query, setQuery] = useState(initialQuery);
@@ -47,6 +51,25 @@ export const Topbar = () => {
       navigate(`/search?q=${encodeURIComponent(query.trim())}`);
     }
   };
+
+  // Self-serve billing (Stripe portal). No subscription → pricing, never a dead end.
+  const [billingBusy, setBillingBusy] = useState(false);
+  const handleBilling = async () => {
+    setBillingBusy(true);
+    const r = await openBillingPortal();
+    setBillingBusy(false);
+    if (r === 'opened') return;
+    setShowProfileMenu(false);
+    if (r === 'no_subscription') { toast('No paid plan yet — pick one to get started.'); navigate('/pricing'); return; }
+    toast.error(r === 'unconfigured' ? 'Billing is not available right now. Please contact support.' : 'Could not open billing. Try again shortly.');
+  };
+
+  // Post-checkout welcome and portal return notices.
+  useEffect(() => {
+    const q = new URLSearchParams(location.search);
+    if (q.get('subscribed') === '1') toast.success('Welcome to your new plan! Manage your card, invoices or cancel anytime from Billing in your profile menu.', { duration: 8000 });
+    if (q.get('billing') === 'returned') toast.success('Billing updated. Changes you made are saved by Stripe.');
+  }, [location.search]);
 
   const handleLogout = async () => {
     await logout();
@@ -217,6 +240,14 @@ export const Topbar = () => {
                       <button className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-zinc-400 hover:text-white hover:bg-white/5 transition-all">
                         <Settings size={18} />
                         <span className="text-sm font-medium">Settings</span>
+                      </button>
+                      <button
+                        onClick={handleBilling}
+                        disabled={billingBusy}
+                        className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-emerald-400 hover:text-white hover:bg-white/5 transition-all disabled:opacity-60"
+                      >
+                        <CreditCard size={18} />
+                        <span className="text-sm font-medium">{billingBusy ? 'Opening billing…' : 'Billing'}</span>
                       </button>
                       <div className="my-2 border-t border-white/5" />
                       <button 

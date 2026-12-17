@@ -71,6 +71,7 @@ export const SelectPlan = () => {
           <div className="w-10 h-10 border-2 border-emerald-500 border-t-transparent rounded-full animate-spin mx-auto mb-4" />
           <p className="font-bold">Activating your plan…</p>
           <p className="text-sm text-zinc-400 mt-1">One moment while we confirm your subscription.</p>
+          <p className="text-xs text-zinc-500 mt-2">Afterwards, manage your card, invoices or cancel anytime from <b>Billing</b> in your profile menu.</p>
         </div>
       </div>
     );

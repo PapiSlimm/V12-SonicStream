@@ -44,7 +44,7 @@ router.post('/create-checkout-session', authenticateToken, async (req: AuthReque
     const session = await StripeService.createSubscriptionCheckoutSession({
       priceId,
       customerEmail: userRow?.email || req.user?.email,
-      customerId: userRow?.stripe_customer_id,
+      customerId: userRow?.stripeCustomerId, // rows are camelCased by the db layer
       metadata: { userId, tier: priceId.includes('pro') ? 'pro' : 'enterprise' },
       successUrl: `${config.APP_URL}/dashboard?subscribed=1`,
       cancelUrl: `${config.APP_URL}/pricing`,

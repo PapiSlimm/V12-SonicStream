@@ -112,9 +112,13 @@ export class StripeService {
     customerId: string,
     returnUrl: string,
   ): Promise<Stripe.BillingPortal.Session> {
+    // SonicStream-branded portal configuration (headline, privacy/terms links, cancel at period end).
+    // Without it Stripe uses the account default.
+    const configuration = (process.env.STRIPE_PORTAL_CONFIGURATION_ID || '').trim() || undefined;
     return this.getStripe().billingPortal.sessions.create({
       customer: customerId,
       return_url: returnUrl,
+      ...(configuration ? { configuration } : {}),
     });
   }
 
