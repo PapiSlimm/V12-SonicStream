@@ -146,5 +146,9 @@
       </div>
     </div>
     <script type="module" src="/src/main.tsx"></script>
+    <!-- DataVist — the official V12 representative; V12 TECA speaks the answers.
+         Loads async; if DataVist is unreachable the app is unaffected.
+         Origin https://v12-sonicstream.onrender.com is allowlisted in DataVist's EMBED_ORIGINS. -->
+    <script src="https://datavist.onrender.com/embed.js" data-app="sonicstream" data-voice="teca" async></script>
   </body>
 </html>

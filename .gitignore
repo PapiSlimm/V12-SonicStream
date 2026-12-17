@@ -2,6 +2,7 @@ node_modules/
 dist/
 *.db
 .env
+ecosystem-inbox.jsonl
 
 # Cowork build cache and staged temp archives (never track)
 .cowork-build/

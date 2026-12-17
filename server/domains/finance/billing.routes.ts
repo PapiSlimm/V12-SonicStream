@@ -160,7 +160,13 @@ router.post('/select-free', authenticateToken, async (req: AuthRequest, res) => 
 
 router.get('/portal', authenticateToken, async (req: AuthRequest, res) => {
   const user = await get<any>('SELECT stripe_customer_id FROM users WHERE id = ?', [req.user!.id]);
-  if (!user?.stripe_customer_id) throw new AppError('No billing account found', 404);
+
+  // No Stripe customer means nothing has ever been billed to this member, so
+  // there is no portal to open. The old 404 read to them as a broken button;
+  // send them to pricing, which is the only page that can actually help.
+  if (!user?.stripe_customer_id) {
+    return res.json({ url: null, redirectTo: '/pricing', reason: 'no_billing_account' });
+  }
 
   const portalSession = await StripeService.createBillingPortalSession(
     user.stripe_customer_id,

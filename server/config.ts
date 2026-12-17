@@ -85,6 +85,11 @@ export const config = {
   STRIPE_SECRET_KEY: process.env.STRIPE_SECRET_KEY || '',
   STRIPE_WEBHOOK_SECRET: process.env.STRIPE_WEBHOOK_SECRET || '',
   STRIPE_PUBLISHABLE_KEY: process.env.STRIPE_PUBLISHABLE_KEY || '',
+  // The member billing portal's own configuration. Stripe falls back to the
+  // ACCOUNT default when a session names none, and this Stripe account is
+  // shared across V12 apps — so leaving this unset shows SonicStream's members
+  // another product's headline, privacy policy and return URL.
+  STRIPE_PORTAL_CONFIGURATION_ID: process.env.STRIPE_PORTAL_CONFIGURATION_ID || '',
   STRIPE_PRICE_STAR_MONTHLY: process.env.STRIPE_PRICE_STAR_MONTHLY || '',
   STRIPE_PRICE_STAR_ANNUAL: process.env.STRIPE_PRICE_STAR_ANNUAL || '',
   STRIPE_PRICE_VISIONARY_MONTHLY: process.env.STRIPE_PRICE_VISIONARY_MONTHLY || '',
