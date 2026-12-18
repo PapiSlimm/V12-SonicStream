@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
 import { X, AlertCircle } from 'lucide-react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, useNavigate } from 'react-router-dom';
 // 2026-10-07 — SONIC AUTH: login/signup now run against our own /api/auth
 // endpoints. Firebase (suspended GCP project) is no longer in the sign-in path.
 // 2026-12-05 — Google sign-in (OAuth) is not wired yet. Rather than showing a
@@ -20,6 +20,8 @@ interface AuthModalProps {
 export const AuthModal = ({ isOpen, onClose, initialMode = 'signin' }: AuthModalProps) => {
   const [searchParams] = useSearchParams();
   const referralCode = searchParams.get('ref');
+  const navigate = useNavigate();
+  const isAuthed = !!sonicAuth.getToken();
   const [isLogin, setIsLogin] = useState(initialMode !== 'signup');
   const [formData, setFormData] = useState({ email: '', password: '', name: '', userType: 'listener' });
   const [error, setError] = useState('');
@@ -186,15 +188,16 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'signin' }: AuthModal
               {isLogin ? "Don't have an account? Sign up" : "Already have an account? Sign in"}
             </button>
           </div>
-          {/* Always-available escape: a user who can't sign in is never stuck on
-              this screen - this returns them to the home / landing page. */}
+          {/* Always-available escape so a user is never stuck on this screen. If
+              they're already signed in, return them to their dashboard; otherwise
+              back to the home / landing page. */}
           <div className="text-center pt-1">
             <button
               type="button"
-              onClick={onClose}
+              onClick={() => { if (isAuthed) navigate('/dashboard'); else onClose(); }}
               className="text-xs text-zinc-500 hover:text-white transition-colors inline-flex items-center gap-1"
             >
-              ← Back to home
+              {isAuthed ? '← Back to my dashboard' : '← Back to home'}
             </button>
           </div>
         </div>
