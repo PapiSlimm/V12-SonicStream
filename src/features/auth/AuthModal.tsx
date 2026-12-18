@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { X } from 'lucide-react';
+import { X, AlertCircle } from 'lucide-react';
 import { useSearchParams } from 'react-router-dom';
 // 2026-10-07 — SONIC AUTH: login/signup now run against our own /api/auth
 // endpoints. Firebase (suspended GCP project) is no longer in the sign-in path.
@@ -104,7 +104,12 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'signin' }: AuthModal
             <div className="relative flex justify-center text-xs uppercase"><span className="bg-zinc-900 px-2 text-zinc-500 font-bold">{isLogin ? 'Sign in with email' : 'Sign up with email'}</span></div>
           </div>
 
-          {error && <div className="p-3 bg-red-500/10 border border-red-500/20 text-red-500 text-xs rounded-xl text-center">{error}</div>}
+          {error && (
+            <div role="alert" className="p-3 bg-red-500/10 border border-red-500/30 text-red-400 text-xs rounded-xl flex items-start gap-2">
+              <AlertCircle size={15} className="shrink-0 mt-0.5" />
+              <span><span className="font-bold">Sign-in error:</span> {error}</span>
+            </div>
+          )}
           
           <form onSubmit={handleSubmit} className="space-y-4">
             {!isLogin && (
@@ -179,6 +184,17 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'signin' }: AuthModal
               className="text-sm text-zinc-500 hover:text-emerald-400 transition-colors"
             >
               {isLogin ? "Don't have an account? Sign up" : "Already have an account? Sign in"}
+            </button>
+          </div>
+          {/* Always-available escape: a user who can't sign in is never stuck on
+              this screen - this returns them to the home / landing page. */}
+          <div className="text-center pt-1">
+            <button
+              type="button"
+              onClick={onClose}
+              className="text-xs text-zinc-500 hover:text-white transition-colors inline-flex items-center gap-1"
+            >
+              ← Back to home
             </button>
           </div>
         </div>
