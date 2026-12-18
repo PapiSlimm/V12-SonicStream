@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { 
   Sparkles, DollarSign, ShieldAlert, Tv, FileText, 
   CheckCircle2, Disc, Volume2, Search, 
@@ -6,6 +6,7 @@ import {
   Check, Activity, TrendingUp, Percent, AlertTriangle, RefreshCw
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import Hls from 'hls.js';
 
 // --- STYLES & CONFIGS ---
 const LICENSES = [
@@ -31,12 +32,48 @@ export const BeatLab: React.FC<CreatorMarketplaceViewsProps> = ({ onAddToCart })
   const [playingId, setPlayingId] = useState<string | null>(null);
   const [selectedLicense, setSelectedLicense] = useState<string>('basic');
   const [purchasedBeat, setPurchasedBeat] = useState<any | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const hlsRef = useRef<Hls | null>(null);
 
+  // Real audio preview. Plays the selected beat's previewUrl: uses hls.js for
+  // .m3u8 (HLS) streams and native playback for progressive audio. Only one beat
+  // plays at a time; playback stops cleanly when another is picked or on unmount.
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    if (hlsRef.current) { hlsRef.current.destroy(); hlsRef.current = null; }
+    if (!playingId) { audio.pause(); return; }
+    const src = mockBeats.find(b => b.id === playingId)?.previewUrl;
+    if (!src) { toast.error('No preview available for this beat'); setPlayingId(null); return; }
+    const start = () => { audio.play().catch(() => { toast.error('Could not play this preview'); setPlayingId(null); }); };
+    if (src.endsWith('.m3u8')) {
+      if (Hls.isSupported()) {
+        const hls = new Hls();
+        hls.loadSource(src);
+        hls.attachMedia(audio);
+        hls.on(Hls.Events.MANIFEST_PARSED, start);
+        hls.on(Hls.Events.ERROR, (_evt, data) => { if (data?.fatal) { toast.error('Stream error'); setPlayingId(null); } });
+        hlsRef.current = hls;
+      } else if (audio.canPlayType('application/vnd.apple.mpegurl')) {
+        audio.src = src; start();
+      } else {
+        toast.error('HLS playback is not supported in this browser'); setPlayingId(null);
+      }
+    } else {
+      audio.src = src; start();
+    }
+    return () => { if (hlsRef.current) { hlsRef.current.destroy(); hlsRef.current = null; } };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [playingId]);
+
+  // previewUrl is the audible preview. Real beats should point this at the beat's
+  // own stream (e.g. /api/stream/<id>/index.m3u8 - HLS, handled by the player below).
+  // The demo uses royalty-free sample tracks so previews are audibly working now.
   const mockBeats = [
-    { id: 'beat-1', title: 'Midnight Neon', producer: 'Aether Beats', bpm: 124, key: 'A Minor', mood: 'Dark', genre: 'Synthwave', downloads: 1420 },
-    { id: 'beat-2', title: 'Soul Drift', producer: 'Luna Vibe', bpm: 88, key: 'C Major', mood: 'Chill', genre: 'Lo-Fi', downloads: 932 },
-    { id: 'beat-3', title: 'Glitch Horizon', producer: 'Code Mute', bpm: 140, key: 'F# Minor', mood: 'Intense', genre: 'Cyberpunk', downloads: 2045 },
-    { id: 'beat-4', title: 'Ethereal Flow', producer: 'Aether Beats', bpm: 110, key: 'G Major', mood: 'Uplifting', genre: 'Trap', downloads: 812 },
+    { id: 'beat-1', title: 'Midnight Neon', producer: 'Aether Beats', bpm: 124, key: 'A Minor', mood: 'Dark', genre: 'Synthwave', downloads: 1420, previewUrl: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3' },
+    { id: 'beat-2', title: 'Soul Drift', producer: 'Luna Vibe', bpm: 88, key: 'C Major', mood: 'Chill', genre: 'Lo-Fi', downloads: 932, previewUrl: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-2.mp3' },
+    { id: 'beat-3', title: 'Glitch Horizon', producer: 'Code Mute', bpm: 140, key: 'F# Minor', mood: 'Intense', genre: 'Cyberpunk', downloads: 2045, previewUrl: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-3.mp3' },
+    { id: 'beat-4', title: 'Ethereal Flow', producer: 'Aether Beats', bpm: 110, key: 'G Major', mood: 'Uplifting', genre: 'Trap', downloads: 812, previewUrl: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-4.mp3' },
   ];
 
   const filteredBeats = mockBeats.filter(b => {
@@ -83,6 +120,8 @@ export const BeatLab: React.FC<CreatorMarketplaceViewsProps> = ({ onAddToCart })
 
   return (
     <div className="space-y-8">
+      {/* Hidden audio element that powers the beat previews (HLS + progressive). */}
+      <audio ref={audioRef} onEnded={() => setPlayingId(null)} className="hidden" />
       {/* Search and Advanced Filters */}
       <div className="bg-zinc-900/60 p-6 rounded-3xl border border-white/5 space-y-6">
         <div className="flex flex-col md:flex-row gap-4 items-center justify-between">
