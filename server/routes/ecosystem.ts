@@ -20,7 +20,7 @@
  */
 import crypto from 'crypto';
 import { Router, type Request, type Response, type NextFunction } from 'express';
-import { verifyServiceToken, signServiceToken, EcosystemAuthError, type ServiceClaims } from '../ecosystem/bus.js';
+import { verifyServiceToken, signServiceToken, EcosystemAuthError, httpStatusFor, type ServiceClaims } from '../ecosystem/bus.js';
 import { verifyWebhook, WebhookError, SIGNATURE_HEADER } from '../ecosystem/webhooks.js';
 import { authenticateToken, type AuthRequest } from '../domains/identity/auth.js';
 import { JWTService } from '../domains/identity/jwt.service.js';
@@ -70,7 +70,11 @@ function requireServiceToken(scope: string) {
       if (!KNOWN_PEERS.includes(req.svc.iss)) return res.status(403).json({ error: 'service_token_rejected', code: 'UNKNOWN_ISSUER' });
       next();
     } catch (err) {
-      return res.status(403).json({ error: 'service_token_rejected', code: err instanceof EcosystemAuthError ? err.code : 'INVALID' });
+      // 401 means "we do not believe you"; 403 means "we do, and the answer
+      // is no". Answering 403 to a token signed with alg:none would confirm
+      // to whoever sent it that the issuer they guessed is a real app.
+      const code = err instanceof EcosystemAuthError ? err.code : 'INVALID';
+      return res.status(httpStatusFor(code)).json({ error: 'service_token_rejected', code });
     }
   };
 }

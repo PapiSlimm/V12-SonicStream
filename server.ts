@@ -98,7 +98,9 @@ import stripeWebhookRouter from './server/routes/webhooks.js';
 import marketplaceRouter from './server/routes/marketplace.js';
 import tenantRouter from './server/routes/tenants.js';
 import ecosystemRouter, { ecosystemWebhookHandler } from './server/routes/ecosystem.js';
+import { createRmpmIntake } from './server/v12-rmpm-intake.js';
 import { rateLimit as customRateLimit } from './server/middleware/rateLimit.js';
+import { assertIdentity, describeIdentityAtBoot, IdentityError } from './server/ecosystem/identity.js';
 
 let io: Server;
 let httpServer: http.Server | null = null;
@@ -109,6 +111,36 @@ function initApp(app: Express) {
   app.post('/api/webhooks/stripe', express.raw({ type: 'application/json' }), stripeWebhookRouter);
   // V12 ecosystem webhooks are signed over the raw bytes (V12-Signature) — must precede express.json.
   app.post('/api/ecosystem/webhook', customRateLimit({ max: 120 }), express.raw({ type: '*/*', limit: '256kb' }), ecosystemWebhookHandler);
+
+  // R.M.P.M's intake. Same placement rule as the line above and the Stripe
+  // webhook: it verifies an HMAC over the RAW body, so it must see the body
+  // before express.json() reshapes it. Below that line the signature can
+  // never verify and the failure reads as a credential problem.
+  //
+  // This is NOT a second copy of /api/ecosystem. That router is SonicStream's
+  // own peer protocol — service tokens, /sso, /handoff, /entitlements. This
+  // one implements the five signed operations R.M.P.M actually calls
+  // (health, identity/federate, marketable/ingest, commission/ack,
+  // commission/deliver), which nothing here answered before: they reached a
+  // 404, and R.M.P.M has reported SonicStream degraded ever since.
+  //
+  // Mounted at /api, in front of every existing route, and that is safe by
+  // construction: the intake attaches express.raw() PER ROUTE rather than
+  // with router.use(), so anything that is not one of its five operations
+  // falls straight through with its body unread. Verified on a running
+  // server before this was committed — see RMPM-ECOSYSTEM.md.
+  app.use('/api', createRmpmIntake({
+    serviceId: 'sonicstream',
+    // The default is "any sender holding a shared secret", which is wider
+    // than this application needs.
+    allowedSenders: ['rmpm'],
+    // R.M.P.M sends a v2 signature with a v1 beside it so unmigrated peers
+    // keep working. The adoption ratchet cannot refuse a downgrade on a
+    // peer's FIRST call, because nothing is on file yet; naming R.M.P.M here
+    // closes that from the first request. If a correct-looking signature ever
+    // answers 401, this is the first line to relax.
+    requireV2: ['rmpm'],
+  }));
 
   // Trust proxy for rate limiter
   app.set('trust proxy', 1);
@@ -1282,6 +1314,22 @@ async function initializeServices(): Promise<void> {
 }
 
 async function startServer(): Promise<void> {
+  // Who are we, and does the ecosystem agree? Checked BEFORE anything is
+  // registered or listening, and fatal — an application running with an
+  // identity the registry does not recognise, or believing it holds authority
+  // it was never granted, does not fail here. It fails at the first call that
+  // needed the authority, which is later and somewhere else.
+  try {
+    const identity = assertIdentity();
+    console.log(describeIdentityAtBoot(identity));
+  } catch (err) {
+    const e = err as IdentityError;
+    console.error('[ecosystem] CONSTITUTIONAL IDENTITY FAILURE');
+    console.error(`[ecosystem] ${e.message}`);
+    if (e.humanPath) console.error(`[ecosystem] ${e.humanPath}`);
+    process.exit(1);
+  }
+
   registry.resetStateFile();
 
   registry.register('stripe', {

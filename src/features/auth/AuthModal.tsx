@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { X } from 'lucide-react';
-import { useSearchParams } from 'react-router-dom';
+import { X, AlertCircle } from 'lucide-react';
+import { useSearchParams, useNavigate } from 'react-router-dom';
 // 2026-10-07 — SONIC AUTH: login/signup now run against our own /api/auth
 // endpoints. Firebase (suspended GCP project) is no longer in the sign-in path.
 // 2026-12-05 — Google sign-in (OAuth) is not wired yet. Rather than showing a
@@ -20,6 +20,8 @@ interface AuthModalProps {
 export const AuthModal = ({ isOpen, onClose, initialMode = 'signin' }: AuthModalProps) => {
   const [searchParams] = useSearchParams();
   const referralCode = searchParams.get('ref');
+  const navigate = useNavigate();
+  const isAuthed = !!sonicAuth.getToken();
   const [isLogin, setIsLogin] = useState(initialMode !== 'signup');
   const [formData, setFormData] = useState({ email: '', password: '', name: '', userType: 'listener' });
   const [error, setError] = useState('');
@@ -104,7 +106,12 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'signin' }: AuthModal
             <div className="relative flex justify-center text-xs uppercase"><span className="bg-zinc-900 px-2 text-zinc-500 font-bold">{isLogin ? 'Sign in with email' : 'Sign up with email'}</span></div>
           </div>
 
-          {error && <div className="p-3 bg-red-500/10 border border-red-500/20 text-red-500 text-xs rounded-xl text-center">{error}</div>}
+          {error && (
+            <div role="alert" className="p-3 bg-red-500/10 border border-red-500/30 text-red-400 text-xs rounded-xl flex items-start gap-2">
+              <AlertCircle size={15} className="shrink-0 mt-0.5" />
+              <span><span className="font-bold">Sign-in error:</span> {error}</span>
+            </div>
+          )}
           
           <form onSubmit={handleSubmit} className="space-y-4">
             {!isLogin && (
@@ -179,6 +186,18 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'signin' }: AuthModal
               className="text-sm text-zinc-500 hover:text-emerald-400 transition-colors"
             >
               {isLogin ? "Don't have an account? Sign up" : "Already have an account? Sign in"}
+            </button>
+          </div>
+          {/* Always-available escape so a user is never stuck on this screen. If
+              they're already signed in, return them to their dashboard; otherwise
+              back to the home / landing page. */}
+          <div className="text-center pt-1">
+            <button
+              type="button"
+              onClick={() => { if (isAuthed) navigate('/dashboard'); else onClose(); }}
+              className="text-xs text-zinc-500 hover:text-white transition-colors inline-flex items-center gap-1"
+            >
+              {isAuthed ? '← Back to my dashboard' : '← Back to home'}
             </button>
           </div>
         </div>

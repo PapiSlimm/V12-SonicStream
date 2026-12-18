@@ -82,7 +82,7 @@ export const Topbar = () => {
     { name: 'Discover', description: 'Explore premium music', path: '/', icon: Compass, color: 'text-indigo-400' },
     { name: 'Smart Feed', description: 'Personalized stream feed', path: '/feed', icon: Sparkles, color: 'text-yellow-400' },
     { name: 'AI Studio', description: 'AI mastering & isolation', path: '/ai', icon: Sparkles, color: 'text-emerald-400' },
-    { name: 'Site Builder', description: 'Build your artist website', path: '/builder', icon: Layout, color: 'text-pink-400' },
+    { name: 'Site Builder', description: 'Build your artist website', path: '/site-studio', icon: Layout, color: 'text-pink-400' },
     { name: 'Marketplace', description: 'Buy & sell music merchandise', path: '/marketplace', icon: ShoppingCart, color: 'text-purple-400' },
     { name: 'Bookings', description: 'Host gigs & ticket sales', path: '/bookings', icon: Calendar, color: 'text-blue-400' },
     { name: 'SonicRooms', description: 'Interactive chat rooms', path: '/rooms', icon: Headphones, color: 'text-cyan-400' },
@@ -118,7 +118,7 @@ export const Topbar = () => {
             <ShoppingCart size={14} className="text-purple-400" />
             Marketplace
           </Link>
-          <Link to="/builder" className="hover:text-pink-400 hover:scale-105 transition-all flex items-center gap-1.5 py-1">
+          <Link to="/site-studio" className="hover:text-pink-400 hover:scale-105 transition-all flex items-center gap-1.5 py-1">
             <Layout size={14} className="text-pink-400" />
             Site Builder
           </Link>

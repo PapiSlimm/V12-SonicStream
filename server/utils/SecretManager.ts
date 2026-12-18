@@ -1,30 +1,18 @@
-import { SecretManagerServiceClient } from '@google-cloud/secret-manager';
+/**
+ * Secret accessor — self-hosted, NO Google Cloud (2026-12).
+ *
+ * Secrets come from the service's encrypted environment (Render env vars), so
+ * there is no external secret-manager dependency. Previously this reached for
+ * Google Cloud Secret Manager when running inside Cloud Run; that path is gone
+ * (the service runs on Render), and the behaviour here matches what actually
+ * happened at runtime: read from process.env, with an optional fallback.
+ */
 import { logger } from '../middleware/error.js';
 
-let client: SecretManagerServiceClient | null = null;
-
 export async function getSecret(secretName: string, fallbackValue?: string): Promise<string | undefined> {
-  // Safe environment verification inside Cloud Run
-  const projectId = process.env.GOOGLE_CLOUD_PROJECT;
-  if (!projectId || !process.env.K_SERVICE) {
-    logger.debug(`[SecretManager] Skipping Secret Manager for ${secretName} (not run in GCR or GOOGLE_CLOUD_PROJECT undefined). Falling back.`);
-    return process.env[secretName] || fallbackValue;
+  const value = process.env[secretName] ?? fallbackValue;
+  if (value === undefined) {
+    logger.debug(`[SecretManager] ${secretName} not set in environment and no fallback provided.`);
   }
-
-  try {
-    if (!client) {
-      client = new SecretManagerServiceClient();
-    }
-    const name = `projects/${projectId}/secrets/${secretName}/versions/latest`;
-    logger.info(`[SecretManager] Fetching secret from Cloud Secret Manager: ${name}`);
-    const [version] = await client.accessSecretVersion({ name });
-    const payload = version.payload?.data?.toString();
-    if (payload) {
-      return payload;
-    }
-  } catch (err: any) {
-    logger.warn(`[SecretManager] Failed to fetch secret ${secretName} from Google Secret Manager. falling back to env. Msg: ${err.message || err}`);
-  }
-
-  return process.env[secretName] || fallbackValue;
+  return value;
 }

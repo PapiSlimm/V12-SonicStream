@@ -181,7 +181,7 @@ export const AppRouter = () => {
       />
       <Route 
         path="/builder" 
-        element={(isPro || isEnterprise || isAdmin) ? wrap(<VisualBuilder />) : <Navigate to="/" />} 
+        element={<Navigate to="/site-studio" replace />} 
       />
       <Route 
         path="/site-studio" 

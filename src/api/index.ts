@@ -109,6 +109,13 @@ export const api = {
     nearbyStats: () => apiFetch<{ campaigns: Array<{ eventId: string; found: boolean; campaignId?: number; status?: string; nearbyVisits?: number; offersClaimed?: number; offersRedeemed?: number }> }>('/api/ecosystem/radiusiq/stats'),
   },
 
+  // Member self-service billing. The server answers with either a Stripe portal
+  // session to send the member to, or somewhere else to send them: a member who
+  // has never been billed has no portal, only a pricing page.
+  billing: {
+    portal: () => apiFetch<{ url: string | null; redirectTo?: string; reason?: string }>('/api/billing/portal')
+  },
+
   stats: {
     get: () => apiFetch<Stats>('/api/stats')
   },

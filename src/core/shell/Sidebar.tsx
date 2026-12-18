@@ -11,7 +11,7 @@ import { useLayoutStore } from '../state/layout.store';
 import { useAuth } from '../../context/AuthContext';
 import { hasAccess, FeatureKey } from '../../config/featureFlags';
 import { cn } from '../../utils/cn';
-import { ChevronLeft, ChevronRight, LogOut } from 'lucide-react';
+import { ChevronLeft, ChevronRight, LogOut, LayoutDashboard } from 'lucide-react';
 
 export const Sidebar = () => {
   const location = useLocation();
@@ -64,7 +64,7 @@ export const Sidebar = () => {
     >
       {/* Logo Section */}
       <div className="p-6 flex items-center justify-between">
-        <div className="flex items-center gap-3 overflow-hidden">
+        <Link to={user ? '/dashboard' : '/'} title={user ? 'Go to your dashboard' : 'Home'} className="flex items-center gap-3 overflow-hidden hover:opacity-90 transition-opacity">
           <div className="w-10 h-10 bg-zinc-700 rounded-xl flex items-center justify-center font-black text-white shrink-0 shadow-lg shadow-black/20">
             S
           </div>
@@ -77,7 +77,7 @@ export const Sidebar = () => {
               SonicStream
             </motion.span>
           )}
-        </div>
+        </Link>
         <button 
           onClick={toggleSidebar}
           className="p-2 hover:bg-white/5 rounded-xl text-zinc-500 hover:text-white transition-colors"
@@ -89,6 +89,8 @@ export const Sidebar = () => {
       {/* Navigation Groups */}
       <div className="flex-1 overflow-y-auto px-4 space-y-8 py-4 scrollbar-hide">
         <div className="space-y-1">
+          {/* Always-visible return to the signed-in user's dashboard/home base. */}
+          {user && <NavLink item={{ id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, path: '/dashboard' }} />}
           {MAIN_NAV_ITEMS.map(item => <NavLink key={item.id} item={item} />)}
         </div>
 

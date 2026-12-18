@@ -20,6 +20,7 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '../../context/AuthContext';
 import toast from 'react-hot-toast';
+import { ShareButtons } from '../../components/social/ShareButtons';
 
 // Define the supported stream destinations
 interface StreamDestination {
@@ -895,6 +896,36 @@ export const LiveBroadcaster = () => {
                 <Share2 size={16} />
               </button>
             </div>
+
+            {/* Announce you're LIVE to all top platforms in one send. On mobile the
+                Share button opens the native share sheet (one tap -> any app);
+                on desktop it opens the full multi-platform menu (Facebook, X,
+                WhatsApp, Telegram, LinkedIn, Reddit, Instagram, TikTok, YouTube,
+                Pinterest, WeChat, email). */}
+            <div className="flex items-center justify-between gap-3 pt-3 border-t border-white/5">
+              <div className="min-w-0">
+                <div className="text-[11px] font-black uppercase tracking-widest text-emerald-400">Announce You're Live</div>
+                <div className="text-[10px] text-zinc-500">Post your stream link to all your top platforms in one tap</div>
+              </div>
+              <ShareButtons
+                url={`${typeof window !== 'undefined' ? window.location.origin : ''}/live/${user?.id || 'studio-b'}`}
+                title="🔴 I'm LIVE right now on SonicStream — come watch:"
+              />
+            </div>
+
+            {/* Future build: true simultaneous auto-posting to every account at
+                once needs each platform's connected account + API (OAuth). */}
+            <button
+              type="button"
+              disabled
+              aria-disabled="true"
+              title="Connect your social accounts to auto-post to all of them at once — coming soon."
+              className="w-full py-3 bg-white/5 text-zinc-500 text-xs font-black uppercase tracking-widest rounded-xl flex items-center justify-center gap-2 border border-white/10 cursor-not-allowed"
+            >
+              <Radio size={14} />
+              Auto-post to all accounts
+              <span className="text-[9px] bg-white/10 text-zinc-400 px-2 py-0.5 rounded-full normal-case tracking-normal">Coming soon</span>
+            </button>
 
             <button
               onClick={copyEmbedCode}

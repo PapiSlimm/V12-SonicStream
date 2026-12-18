@@ -1,7 +1,6 @@
 import { Router } from 'express';
 import { all, get, run } from '../../db.js';
 import { authenticateToken, AuthRequest, requireArtist } from '../identity/auth.js';
-import { revenueBlocker } from '../../middleware/revenueBlocker.js';
 import { z } from 'zod';
 import { generateIsrc } from './codes.service.js';
 import { AppError } from '../../middleware/error.js';
@@ -14,6 +13,7 @@ import { getWritablePath, getGCSBucket, uploadToGCS } from '../../utils/storage.
 import { addFFmpegJob, addMasteringJob } from '../../jobs.js';
 
 import { eventBus, EVENTS } from '../../services/EventBus.js';
+import { readPolicy, decidePublication } from '../../governance/release-gate.js';
 
 const router = Router();
 const upload = multer({ dest: getWritablePath('uploads/temp/') });
@@ -127,14 +127,16 @@ router.get('/:id/stream', async (req, res) => {
   res.redirect(streamPath);
 });
 
-router.post('/upload-file', authenticateToken, requireArtist, revenueBlocker, upload.single('file'), async (req: AuthRequest, res) => {
+// Upload is open to any signed-in user (2026-12). Moderation still gates what
+// goes public; auth is still required.
+router.post('/upload-file', authenticateToken, upload.single('file'), async (req: AuthRequest, res) => {
   if (!req.file) throw new AppError('File is required', 400);
   
   const relativePath = `/${req.file.path.replace(/\\/g, '/')}`;
   res.json({ url: relativePath });
 });
 
-router.post('/upload', authenticateToken, requireArtist, revenueBlocker, upload.single('file'), async (req: AuthRequest, res) => {
+router.post('/upload', authenticateToken, upload.single('file'), async (req: AuthRequest, res) => {
   if (!req.file) throw new AppError('File is required', 400);
 
   const title = req.body.title || 'Untitled Track';
@@ -152,9 +154,27 @@ router.post('/upload', authenticateToken, requireArtist, revenueBlocker, upload.
   const isrc = req.body.isrc || generateIsrc();
   const relativePath = `/${req.file.path.replace(/\\/g, '/')}`;
   
+
+  // The release gate — the ONE place a track becomes public. Publication to
+  // this feed is a release under §13.3(1); before this existed, three call
+  // sites each decided `live` on their own and the moderation queue could
+  // never receive anything.
+  // AuthRequest.user does not DECLARE isVerified, though the token carries it
+  // at runtime — which is why the INSERT below is already one of this file's
+  // sixteen TS2339s. Read it through an explicit narrow type so the gate adds
+  // no new type errors to a file that has plenty.
+  const actor = req.user as (NonNullable<typeof req.user> & { isVerified?: boolean }) | undefined;
+  const decision = decidePublication(
+    { actorVerified: Boolean(actor?.isVerified), actorId: actor?.id ?? null },
+    readPolicy(),
+  );
+  if (decision.status === null) {
+    throw new AppError(`${decision.reason} ${decision.humanPath}`, 451);
+  }
+
   const result = await run(
     'INSERT INTO tracks (owner_user_id, primary_artist_id, display_artist_name, user_id, artist, title, genre, price, is_video, status, file_url, stream_url, isrc, moderation_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    [req.user?.id, req.user?.id, req.body.displayArtistName || req.user?.name, req.user?.id, req.user?.name, title, genre, price, isVideo ? 1 : 0, 'live', relativePath, relativePath, isrc, req.user?.isVerified ? 'verified_creator' : 'pending']
+    [req.user?.id, req.user?.id, req.body.displayArtistName || req.user?.name, req.user?.id, req.user?.name, title, genre, price, isVideo ? 1 : 0, decision.status ?? 'pending', relativePath, relativePath, isrc, req.user?.isVerified ? 'verified_creator' : 'pending']
   );
 
   const trackId = result.lastID;
@@ -182,7 +202,7 @@ router.post('/upload', authenticateToken, requireArtist, revenueBlocker, upload.
   });
 });
 
-router.post('/', authenticateToken, requireArtist, upload.single('file'), async (req: AuthRequest, res) => {
+router.post('/', authenticateToken, upload.single('file'), async (req: AuthRequest, res) => {
   const validated = trackSchema.parse(JSON.parse(req.body.data || '{}'));
   if (!req.file) throw new AppError('File is required', 400);
 
@@ -198,9 +218,27 @@ router.post('/', authenticateToken, requireArtist, upload.single('file'), async 
   // Store the relative path for serving
   const relativePath = `/${req.file.path.replace(/\\/g, '/')}`;
   
+
+  // The release gate — the ONE place a track becomes public. Publication to
+  // this feed is a release under §13.3(1); before this existed, three call
+  // sites each decided `live` on their own and the moderation queue could
+  // never receive anything.
+  // AuthRequest.user does not DECLARE isVerified, though the token carries it
+  // at runtime — which is why the INSERT below is already one of this file's
+  // sixteen TS2339s. Read it through an explicit narrow type so the gate adds
+  // no new type errors to a file that has plenty.
+  const actor = req.user as (NonNullable<typeof req.user> & { isVerified?: boolean }) | undefined;
+  const decision = decidePublication(
+    { actorVerified: Boolean(actor?.isVerified), actorId: actor?.id ?? null },
+    readPolicy(),
+  );
+  if (decision.status === null) {
+    throw new AppError(`${decision.reason} ${decision.humanPath}`, 451);
+  }
+
   const result = await run(
     'INSERT INTO tracks (owner_user_id, primary_artist_id, display_artist_name, user_id, artist, title, genre, price, is_video, status, file_url, stream_url, isrc, moderation_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    [req.user?.id, req.user?.id, validated.displayArtistName || req.user?.name, req.user?.id, req.user?.name, validated.title, validated.genre, validated.price, validated.isVideo ? 1 : 0, 'live', relativePath, relativePath, isrc, req.user?.isVerified ? 'verified_creator' : 'pending']
+    [req.user?.id, req.user?.id, validated.displayArtistName || req.user?.name, req.user?.id, req.user?.name, validated.title, validated.genre, validated.price, validated.isVideo ? 1 : 0, decision.status ?? 'pending', relativePath, relativePath, isrc, req.user?.isVerified ? 'verified_creator' : 'pending']
   );
 
   const trackId = result.lastID;

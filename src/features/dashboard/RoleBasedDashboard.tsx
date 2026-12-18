@@ -34,7 +34,7 @@ export const RoleBasedDashboard = () => {
 
   const guidedFlows = {
     artist: [
-      { title: 'Launch custom website', description: 'Design your custom storefront and connect your custom domain.', icon: Layout, link: '/builder' },
+      { title: 'Launch custom website', description: 'Design your custom storefront and connect your custom domain.', icon: Layout, link: '/site-studio' },
       { title: 'Setup booking calendar', description: 'Configure availability slotting, bookings, and ticket programs.', icon: Calendar, link: '/bookings' },
       { title: 'Nurture your fan CRM', description: 'Interact with your segmented customers, mailing cohorts, and membership groups.', icon: Users, link: '/settings' },
     ],
@@ -147,7 +147,7 @@ export const RoleBasedDashboard = () => {
                     <div className="bg-zinc-900 border border-white/5 rounded-[40px] p-10 space-y-8">
                       <div className="flex items-center justify-between">
                         <h2 className="text-2xl font-black uppercase tracking-tight">Active Channels</h2>
-                        <Link to="/builder" className="text-[10px] font-black uppercase tracking-widest text-emerald-400 hover:text-emerald-300">View All</Link>
+                        <Link to="/site-studio" className="text-[10px] font-black uppercase tracking-widest text-emerald-400 hover:text-emerald-300">View All</Link>
                       </div>
                       <div className="space-y-4">
                         {[1, 2].map(i => (
@@ -166,7 +166,7 @@ export const RoleBasedDashboard = () => {
                         ))}
                       </div>
                       <Link 
-                        to="/builder"
+                        to="/site-studio"
                         className="block w-full bg-white/5 hover:bg-white/10 text-white py-4 rounded-2xl text-center text-xs font-black uppercase tracking-widest transition-all"
                       >
                         Manage Websites & Storefronts

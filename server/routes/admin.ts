@@ -5,6 +5,7 @@ import { Track, User, Payout, Booking, LedgerTransactionType } from '../types.js
 import { notify } from '../domains/social/notification.service.js';
 import { LedgerService } from '../domains/finance/ledger.service.js';
 import { AuditService } from '../services/AuditService.js';
+import { readPolicy } from '../governance/release-gate.js';
 
 const router = Router();
 
@@ -17,6 +18,17 @@ router.get('/pending-tracks', async (req, res) => {
 });
 
 router.post('/approve-track/:id', async (req, res) => {
+  // An administrator approving a track is still a release under §13.3(1).
+  // A halt that an admin route can step around is not a halt.
+  const policy = readPolicy();
+  if (policy === 'halted') {
+    return res.status(451).json({
+      error: 'release_refused',
+      message:
+        'Publication is a release under §13.3(1) and this deployment is halted, or its release ' +
+        'policy is unreadable. Approval cannot override it.',
+    });
+  }
   await run("UPDATE tracks SET status = 'live', moderation_status = 'approved' WHERE id = ?", [req.params.id]);
   
   const track = await get<Track>('SELECT * FROM tracks WHERE id = ?', [req.params.id]);

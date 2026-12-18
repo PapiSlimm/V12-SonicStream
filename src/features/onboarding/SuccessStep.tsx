@@ -23,6 +23,11 @@ export const SuccessStep = ({ onFinish }: SuccessStepProps) => {
         <p className="text-xl text-zinc-400 max-w-sm mx-auto">
           Welcome to the future of creator commerce. Your journey starts now.
         </p>
+        <p className="text-sm text-zinc-500 max-w-md mx-auto leading-relaxed">
+          Your plan lives under <span className="text-zinc-300 font-bold">Billing</span> in the top bar — update your card,
+          download invoices, change your billing email, or cancel whenever you like. A cancellation takes effect at the end of
+          the period you have already paid for, so nothing you bought disappears early.
+        </p>
       </div>
       
       <div className="grid md:grid-cols-2 gap-4 max-w-xl mx-auto">
