@@ -1,7 +1,6 @@
 import { Router } from 'express';
 import { all, get, run } from '../../db.js';
 import { authenticateToken, AuthRequest, requireArtist } from '../identity/auth.js';
-import { revenueBlocker } from '../../middleware/revenueBlocker.js';
 import { z } from 'zod';
 import { generateIsrc } from './codes.service.js';
 import { AppError } from '../../middleware/error.js';
@@ -128,14 +127,16 @@ router.get('/:id/stream', async (req, res) => {
   res.redirect(streamPath);
 });
 
-router.post('/upload-file', authenticateToken, requireArtist, revenueBlocker, upload.single('file'), async (req: AuthRequest, res) => {
+// Upload is open to any signed-in user (2026-12). Moderation still gates what
+// goes public; auth is still required.
+router.post('/upload-file', authenticateToken, upload.single('file'), async (req: AuthRequest, res) => {
   if (!req.file) throw new AppError('File is required', 400);
   
   const relativePath = `/${req.file.path.replace(/\\/g, '/')}`;
   res.json({ url: relativePath });
 });
 
-router.post('/upload', authenticateToken, requireArtist, revenueBlocker, upload.single('file'), async (req: AuthRequest, res) => {
+router.post('/upload', authenticateToken, upload.single('file'), async (req: AuthRequest, res) => {
   if (!req.file) throw new AppError('File is required', 400);
 
   const title = req.body.title || 'Untitled Track';
@@ -201,7 +202,7 @@ router.post('/upload', authenticateToken, requireArtist, revenueBlocker, upload.
   });
 });
 
-router.post('/', authenticateToken, requireArtist, upload.single('file'), async (req: AuthRequest, res) => {
+router.post('/', authenticateToken, upload.single('file'), async (req: AuthRequest, res) => {
   const validated = trackSchema.parse(JSON.parse(req.body.data || '{}'));
   if (!req.file) throw new AppError('File is required', 400);
 
