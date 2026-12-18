@@ -21,14 +21,16 @@ import {
   Compass,
   Video
 } from 'lucide-react';
-import { api } from '../../api';
 import { useAuth } from '../../context/AuthContext';
 import { useOverlayStore } from '../state/overlay.store';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
+import { toast } from 'react-hot-toast';
+import { openBillingPortal } from '../../lib/billingPortal';
 
 export const Topbar = () => {
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
   const initialQuery = searchParams.get('q') || '';
   const [query, setQuery] = useState(initialQuery);
@@ -36,7 +38,6 @@ export const Topbar = () => {
   const { setNotificationsOpen } = useOverlayStore();
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [showServicesMenu, setShowServicesMenu] = useState(false);
-  const [billingBusy, setBillingBusy] = useState(false);
 
   const isPro = user?.subscriptionTier === 'pro' || user?.subscriptionTier === 'visionary';
 
@@ -51,33 +52,28 @@ export const Topbar = () => {
     }
   };
 
+  // Self-serve billing (Stripe portal). No subscription → pricing, never a dead end.
+  const [billingBusy, setBillingBusy] = useState(false);
+  const handleBilling = async () => {
+    setBillingBusy(true);
+    const r = await openBillingPortal();
+    setBillingBusy(false);
+    if (r === 'opened') return;
+    setShowProfileMenu(false);
+    if (r === 'no_subscription') { toast('No paid plan yet — pick one to get started.'); navigate('/pricing'); return; }
+    toast.error(r === 'unconfigured' ? 'Billing is not available right now. Please contact support.' : 'Could not open billing. Try again shortly.');
+  };
+
+  // Post-checkout welcome and portal return notices.
+  useEffect(() => {
+    const q = new URLSearchParams(location.search);
+    if (q.get('subscribed') === '1') toast.success('Welcome to your new plan! Manage your card, invoices or cancel anytime from Billing in your profile menu.', { duration: 8000 });
+    if (q.get('billing') === 'returned') toast.success('Billing updated. Changes you made are saved by Stripe.');
+  }, [location.search]);
+
   const handleLogout = async () => {
     await logout();
     navigate('/');
-  };
-
-  // Billing: the member's own Stripe portal — card, invoices, billing email, and
-  // a cancellation that takes effect at period end. A member who has never been
-  // billed has no portal, so the server answers with somewhere to send them
-  // rather than an error, and a failed call still lands on pricing instead of
-  // leaving the control dead.
-  const openBilling = async () => {
-    if (billingBusy) return;
-    setBillingBusy(true);
-    setShowProfileMenu(false);
-    try {
-      const { url, redirectTo } = await api.billing.portal();
-      if (url) {
-        // Leaves the app for Stripe, so a full assign, not an SPA navigate.
-        window.location.assign(url);
-        return;
-      }
-      navigate(redirectTo || '/pricing');
-    } catch {
-      navigate('/pricing');
-    } finally {
-      setBillingBusy(false);
-    }
   };
 
   // Define SonicStream's services
@@ -197,19 +193,6 @@ export const Topbar = () => {
             </div>
           )}
 
-          {/* Billing — present at every width. On a phone the label drops away,
-              the control does not: cancelling must not require a desktop. */}
-          <button
-            onClick={openBilling}
-            disabled={billingBusy}
-            title="Billing & plan"
-            aria-label="Billing and plan"
-            className="flex items-center gap-2 px-3 py-2 text-zinc-400 hover:text-white hover:bg-white/5 rounded-xl transition-all disabled:opacity-50"
-          >
-            <CreditCard size={20} />
-            <span className="hidden md:inline text-xs font-black uppercase tracking-widest">Billing</span>
-          </button>
-
           <button 
             onClick={() => setNotificationsOpen(true)}
             className="relative p-2 text-zinc-400 hover:text-white hover:bg-white/5 rounded-xl transition-all group"
@@ -259,12 +242,12 @@ export const Topbar = () => {
                         <span className="text-sm font-medium">Settings</span>
                       </button>
                       <button
-                        onClick={openBilling}
+                        onClick={handleBilling}
                         disabled={billingBusy}
-                        className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-zinc-400 hover:text-white hover:bg-white/5 transition-all disabled:opacity-50"
+                        className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-emerald-400 hover:text-white hover:bg-white/5 transition-all disabled:opacity-60"
                       >
                         <CreditCard size={18} />
-                        <span className="text-sm font-medium">{billingBusy ? 'Opening…' : 'Billing & Plan'}</span>
+                        <span className="text-sm font-medium">{billingBusy ? 'Opening billing…' : 'Billing'}</span>
                       </button>
                       <div className="my-2 border-t border-white/5" />
                       <button 

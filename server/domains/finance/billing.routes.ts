@@ -10,9 +10,10 @@ import { DynamicPricingService, PricingContext } from './dynamic-pricing.service
 const router = Router();
 
 // Middleware to fail fast if Stripe is unconfigured or dummy keys are in use
-router.use((req, res, next) => {
+router.use((_req, res, next) => {
   if (!config.STRIPE_SECRET_KEY || config.STRIPE_SECRET_KEY.startsWith('dummy') || config.STRIPE_SECRET_KEY.toLowerCase().includes('dummy')) {
-    throw new Error('STRIPE_SECRET_KEY is required. Set it in .env as a valid Stripe API key.');
+    // A clean 503 (not a thrown 500) so the UI can say "billing unavailable" instead of crashing.
+    return res.status(503).json({ error: 'billing_unconfigured' });
   }
   next();
 });
@@ -138,7 +139,9 @@ router.post('/checkout', authenticateToken, async (req: AuthRequest, res) => {
   const session = await StripeService.createSubscriptionCheckoutSession({
     priceId,
     customerEmail: user?.email,
-    customerId: user?.stripe_customer_id,
+    // db rows are camelCased (snakeToCamel) — reading user.stripe_customer_id was always undefined,
+    // so every re-subscribe created a second Stripe customer.
+    customerId: user?.stripeCustomerId,
     metadata: { userId: req.user!.id, tier: bare },
     successUrl: onboarding ? `${config.APP_URL}/select-plan?status=activating` : `${config.APP_URL}/dashboard?subscribed=1`,
     cancelUrl: onboarding ? `${config.APP_URL}/select-plan` : `${config.APP_URL}/pricing`,
@@ -158,23 +161,27 @@ router.post('/select-free', authenticateToken, async (req: AuthRequest, res) => 
 
 // ── 4. Stripe Customer Portal ─────────────────────────────────────────────────
 
-router.get('/portal', authenticateToken, async (req: AuthRequest, res) => {
+// Self-serve billing: update card, download invoices, change billing email, cancel at period end.
+// The customer id is resolved from OUR users row (written by the Stripe webhook) — never from the
+// client — so a member can only open their own portal. 409 = no billing profile yet (UI → pricing).
+// BUG FIXED: this read user.stripe_customer_id, but rows are camelCased, so it ALWAYS answered 404
+// and no paying member could ever reach the portal.
+const openPortal = async (req: AuthRequest, res: any) => {
   const user = await get<any>('SELECT stripe_customer_id FROM users WHERE id = ?', [req.user!.id]);
-
-  // No Stripe customer means nothing has ever been billed to this member, so
-  // there is no portal to open. The old 404 read to them as a broken button;
-  // send them to pricing, which is the only page that can actually help.
-  if (!user?.stripe_customer_id) {
-    return res.json({ url: null, redirectTo: '/pricing', reason: 'no_billing_account' });
+  if (!user?.stripeCustomerId) return res.status(409).json({ error: 'no_billing_account' });
+  try {
+    const portalSession = await StripeService.createBillingPortalSession(
+      user.stripeCustomerId,
+      `${config.APP_URL}/dashboard?billing=returned`
+    );
+    res.json({ url: portalSession.url });
+  } catch (e: any) {
+    console.error('[billing] portal session failed:', e?.message);
+    res.status(502).json({ error: 'Could not open the billing portal. Try again shortly.' });
   }
-
-  const portalSession = await StripeService.createBillingPortalSession(
-    user.stripe_customer_id,
-    `${config.APP_URL}/dashboard`
-  );
-
-  res.json({ url: portalSession.url });
-});
+};
+router.post('/portal', authenticateToken, openPortal);
+router.get('/portal', authenticateToken, openPortal);
 
 // ── 5. Stripe Connect onboarding ──────────────────────────────────────────────
 
