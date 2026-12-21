@@ -56,9 +56,37 @@ export async function initDB(): Promise<any> {
     console.log(`[DB] Connecting to PostgreSQL (${targetDesc})...`);
     const t0 = Date.now();
 
+    // TLS: verify the server certificate when a CA is provided, so the database
+    // connection can't be silently man-in-the-middled. Set DATABASE_CA_CERT to
+    // the CA bundle (PEM contents, or a path to a .pem/.crt file — Render supplies
+    // one for its managed Postgres). Local/socket/private-network targets use no
+    // TLS. If no CA is configured for a REMOTE target we fall back to encrypted-
+    // but-unverified and WARN, rather than hardening blindly and dropping a
+    // working connection — set DATABASE_CA_CERT to close that gap.
+    const isLocalTarget = dbUrl.includes('localhost') || dbUrl.includes('/cloudsql/') || /@10\./.test(dbUrl);
+    let ssl: any = false;
+    if (!isLocalTarget) {
+      const caRaw = process.env.DATABASE_CA_CERT?.trim();
+      let ca: string | undefined;
+      if (caRaw) {
+        try {
+          ca = caRaw.includes('BEGIN CERTIFICATE') ? caRaw : fs.readFileSync(caRaw, 'utf8');
+        } catch (e: any) {
+          console.error(`[DB] DATABASE_CA_CERT is set but could not be read (${e?.message}); cannot verify TLS.`);
+        }
+      }
+      if (ca) {
+        ssl = { rejectUnauthorized: true, ca };
+        console.log('[DB] TLS: verifying server certificate against DATABASE_CA_CERT.');
+      } else {
+        ssl = { rejectUnauthorized: false };
+        console.warn('[DB] TLS WARNING: connecting ENCRYPTED but UNVERIFIED (rejectUnauthorized:false). Set DATABASE_CA_CERT to the database CA bundle to enable full certificate verification.');
+      }
+    }
+
     const pool = new pg.Pool({
       connectionString: dbUrl,
-      ssl: dbUrl.includes('localhost') || dbUrl.includes('/cloudsql/') || /@10\./.test(dbUrl) ? false : { rejectUnauthorized: false },
+      ssl,
       max: 20,
       idleTimeoutMillis: 30000,
       connectionTimeoutMillis: 8000,
@@ -142,7 +170,13 @@ async function createTables(): Promise<void> {
   // lacks its canonical marker column AND holds zero rows, drop it so the
   // canonical DDL (run via migrations) can rebuild it correctly. Non-empty
   // non-canonical tables are refused loudly - never dropped.
-  if (isPg) {
+  // Boot-time schema self-heal can DROP tables on startup, so it is OFF by
+  // default and runs ONLY when ENABLE_SCHEMA_SELFHEAL=1 is explicitly set — it
+  // must never fire unattended. The MigrationService is the schema authority;
+  // use this flag deliberately and briefly if a stale non-canonical table is
+  // genuinely blocking a rebuild, then unset it.
+  if (isPg && process.env.ENABLE_SCHEMA_SELFHEAL === '1') {
+    console.warn('[DB] ENABLE_SCHEMA_SELFHEAL=1 — running boot-time schema self-heal (may DROP empty non-canonical tables).');
     const canonMarkers: Record<string, string> = {
       users: 'balance',
       tracks: 'owner_user_id',

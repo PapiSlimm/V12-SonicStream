@@ -28,14 +28,31 @@ for (const k of ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET', 'STRIPE_PUBLISHAB
 // Validate required variables
 function validateEnvVar(name: string, minLength: number = 1): string {
   const value = process.env[name];
-  if (!value || value.length < minLength) {
-    console.warn(`⚠️  Warning: Required environment variable ${name} is not set or is too short. using fallback.`);
+  const isProd = (process.env.NODE_ENV || 'development') === 'production';
+  if (!value) {
+    // Production MUST NOT run on a random fallback secret. A fabricated
+    // JWT_SECRET silently breaks auth: every restart invalidates all sessions,
+    // each instance in a multi-instance deploy rejects the others' tokens, and
+    // the shared cross-app (ecosystem SSO) secret stops matching its peers.
+    // Fail-closed so a missing secret surfaces at deploy time, loudly.
+    if (isProd && name.includes('SECRET')) {
+      throw new Error(
+        `[config] FATAL: required secret ${name} is not set in production. Refusing to boot on a ` +
+        `random fallback (it would break authentication and cross-app SSO). Set ${name} and redeploy.`
+      );
+    }
+    console.warn(`⚠️  Warning: environment variable ${name} is not set.`);
     if (name.includes('SECRET')) {
       const fallback = crypto.randomBytes(32).toString('hex');
-      console.warn(`   Using temporary secure fallback for ${name}`);
+      console.warn(`   Using a temporary DEV-ONLY fallback for ${name} (NODE_ENV != production).`);
       return fallback;
     }
     return '';
+  }
+  if (value.length < minLength) {
+    // Present but weak. Warn — but never swap in a random fallback (that would
+    // rotate the secret on every restart and break multi-instance auth / SSO).
+    console.warn(`⚠️  Warning: ${name} is shorter than the recommended ${minLength} characters; using the provided value — strengthen it when you can.`);
   }
   return value;
 }
