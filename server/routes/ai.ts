@@ -468,7 +468,7 @@ router.post('/cost-tracker', authenticateToken, async (req: AuthRequest, res) =>
 });
 
 // Premium Feature: AI Websites Builder Page
-router.post('/marketplace/website', authenticateToken, async (req: AuthRequest, res) => {
+router.post('/marketplace/website', authenticateToken, aiLimiter, async (req: AuthRequest, res) => {
   const { businessName, styleTheme, extraFeatures } = req.body;
 
   if (!businessName) {
@@ -499,17 +499,38 @@ router.post('/marketplace/website', authenticateToken, async (req: AuthRequest, 
     </html>
   `;
 
+  // Attempt REAL AI generation; fall back to the boilerplate above only if AI is
+  // unavailable. Previously this ALWAYS returned the static boilerplate and falsely
+  // reported status 'deployed_completed' — no AI ran and nothing was deployed.
+  let html = landingBoilerplate;
+  let aiGenerated = false;
+  if (isClaudeConfigured()) {
+    try {
+      html = await claudeText(
+        `Generate a complete, self-contained single-page marketing website as raw HTML for a business called "${businessName}". ` +
+        `Use Tailwind via its CDN <script>, inline everything, no external files. Theme: ${styleTheme || 'cosmic-dark'}. ` +
+        `Feature these: ${(Array.isArray(extraFeatures) ? extraFeatures.join(', ') : '') || 'core services'}. ` +
+        `Return ONLY the HTML document starting with <!DOCTYPE html>.`,
+        { system: 'You are an expert web designer. Output only valid, complete HTML.', maxTokens: 3000 }
+      );
+      aiGenerated = true;
+    } catch { /* keep boilerplate fallback */ }
+  }
+
   res.json({
     success: true,
     websiteId: 'web_' + Math.random().toString(36).substring(2, 11),
-    html: landingBoilerplate,
+    html,
     styleTheme: styleTheme || 'cosmic-dark',
-    status: 'deployed_completed'
+    aiGenerated,
+    // Honest status: this endpoint GENERATES a page; it does not host/deploy it.
+    status: aiGenerated ? 'generated' : 'generated_fallback',
+    deployed: false,
   });
 });
 
 // Premium Feature: AI Marketing Campaigns (Drafts copy, newsletters, ads)
-router.post('/marketplace/marketing', authenticateToken, async (req: AuthRequest, res) => {
+router.post('/marketplace/marketing', authenticateToken, aiLimiter, async (req: AuthRequest, res) => {
   const { campaignGoal, targetAudience } = req.body;
 
   const campaignCopy = `
@@ -523,16 +544,34 @@ router.post('/marketplace/marketing', authenticateToken, async (req: AuthRequest
     📈 Goal Focus: ${campaignGoal || 'Signups booster'}
   `;
 
+  // Real AI copy with the canned text as fallback. Previously this ALWAYS returned
+  // the canned copy while presenting it as AI-generated.
+  let copy = campaignCopy;
+  let subjectLine = 'Introducing the New SonicStream Artist Powerhouse';
+  let aiGenerated = false;
+  if (isClaudeConfigured()) {
+    try {
+      const out = await claudeJSON<any>(
+        `Write a marketing email for a SonicStream artist. Goal: ${campaignGoal || 'grow signups'}. ` +
+        `Target audience: ${targetAudience || 'independent musicians'}. ` +
+        `Return a JSON object: { "subjectLine": string, "copy": string }. Keep copy under 180 words.`,
+        { maxTokens: 900 }
+      );
+      if (out?.copy) { copy = out.copy; subjectLine = out.subjectLine || subjectLine; aiGenerated = true; }
+    } catch { /* keep fallback */ }
+  }
+
   res.json({
     success: true,
     campaignId: 'mkt_' + Math.random().toString(36).substring(2, 11),
-    copy: campaignCopy,
-    subjectLine: 'Introducing the New SonicStream Artist Powerhouse'
+    copy,
+    subjectLine,
+    aiGenerated,
   });
 });
 
 // Premium Feature: AI Content (Blog posts, album descriptions, bios)
-router.post('/marketplace/content', authenticateToken, async (req: AuthRequest, res) => {
+router.post('/marketplace/content', authenticateToken, aiLimiter, async (req: AuthRequest, res) => {
   const { titleTopic, keywords } = req.body;
 
   const blogPost = `
@@ -543,10 +582,26 @@ router.post('/marketplace/content', authenticateToken, async (req: AuthRequest, 
     Keywords matched: ${keywords?.join(', ') || 'Attribution, Direct Storefronts, Dynamic Invoices'}.
   `;
 
+  // Real AI content with the canned post as fallback. Previously this ALWAYS
+  // returned the canned post while presenting it as AI-generated.
+  let mdContent = blogPost;
+  let aiGenerated = false;
+  if (isClaudeConfigured()) {
+    try {
+      mdContent = await claudeText(
+        `Write an engaging ~400-word blog post in Markdown about "${titleTopic || 'independent music distribution'}" ` +
+        `for the SonicStream audience. Naturally include these keywords: ${Array.isArray(keywords) ? keywords.join(', ') : 'music distribution, indie artists'}.`,
+        { system: 'You are a music-industry content writer. Output Markdown only.', maxTokens: 1200 }
+      );
+      aiGenerated = true;
+    } catch { /* keep fallback */ }
+  }
+
   res.json({
     success: true,
     contentId: 'cnt_' + Math.random().toString(36).substring(2, 11),
-    mdContent: blogPost
+    mdContent,
+    aiGenerated,
   });
 });
 
