@@ -284,6 +284,32 @@ export function isPostgresDB(): boolean {
   return isPg;
 }
 
+// ── Cross-dialect SQL expression helpers ────────────────────────────────────
+// SQLite date/time functions — datetime('now', ...), julianday(), strftime() —
+// are NOT valid on Postgres and threw at runtime on every production query that
+// used them. These emit the correct expression for the engine actually in use.
+// Pass ONLY constant, code-authored interval/format literals here (never user
+// input): the returned string is spliced directly into SQL.
+export function sqlNow(): string {
+  return isPg ? 'NOW()' : `datetime('now')`;
+}
+/** A timestamp `interval` in the PAST, e.g. '7 days', '30 days', '1 hour'. */
+export function sqlSince(interval: string): string {
+  return isPg ? `(NOW() - INTERVAL '${interval}')` : `datetime('now', '-${interval}')`;
+}
+/** Age of a timestamp column/expression in DAYS (float). */
+export function sqlAgeDays(col: string): string {
+  return isPg ? `(EXTRACT(EPOCH FROM (NOW() - ${col})) / 86400.0)` : `(julianday('now') - julianday(${col}))`;
+}
+/** Age of a timestamp column/expression in HOURS (float). */
+export function sqlAgeHours(col: string): string {
+  return isPg ? `(EXTRACT(EPOCH FROM (NOW() - ${col})) / 3600.0)` : `((julianday('now') - julianday(${col})) * 24)`;
+}
+/** Group key 'YYYY-MM' from a timestamp column/expression. */
+export function sqlYearMonth(col: string): string {
+  return isPg ? `to_char(${col}, 'YYYY-MM')` : `strftime('%Y-%m', ${col})`;
+}
+
 // ── Compatibility Wrappers & Exports ──────────────────────────────────────────
 export const getDB = () => db;
 export const isMySQL = () => false;

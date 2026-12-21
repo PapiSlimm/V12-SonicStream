@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { authenticateToken, AuthRequest } from '../identity/auth.js';
-import { all, get, run } from '../../db.js';
+import { all, get, run, transaction } from '../../db.js';
 import { AppError } from '../../middleware/error.js';
 
 const router = Router();
@@ -189,8 +189,11 @@ router.put('/:id/reorder', authenticateToken, async (req: AuthRequest, res) => {
   const collab = await get('SELECT role FROM playlist_collaborators WHERE playlist_id = ? AND user_id = ?', [id, req.user?.id]);
   if (!collab || collab.role === 'viewer') throw new AppError('Access denied', 403);
 
-  // Use a transaction for reordering
-  await run('BEGIN TRANSACTION');
+  // Reorder inside a real transaction on a SINGLE connection. The previous
+  // BEGIN/COMMIT/ROLLBACK issued via pooled run() was not atomic on Postgres
+  // (each statement can borrow a different pooled connection, so 'BEGIN
+  // TRANSACTION' bracketed nothing the UPDATE ran in). transaction() runs the
+  // callback on one client and rolls back automatically on throw.
   try {
     const whenClauses = trackIds.map(() => `WHEN track_id = ? THEN ?`).join(' ');
     const params: any[] = [];
@@ -206,12 +209,12 @@ router.put('/:id/reorder', authenticateToken, async (req: AuthRequest, res) => {
       END
       WHERE playlist_id = ?
     `;
-    
-    await run(sql, params);
-    await run('COMMIT');
+
+    await transaction(async (tx: any) => {
+      await tx.run(sql, params);
+    });
     res.json({ success: true });
   } catch (err) {
-    await run('ROLLBACK');
     console.error('Reorder failed:', err);
     throw new AppError('Failed to reorder tracks', 500);
   }

@@ -58,8 +58,9 @@ router.post('/:roomId/join', authenticateToken, async (req: AuthRequest, res) =>
 
   // Add participant
   await run(`
-    INSERT OR REPLACE INTO room_participants (roomId, userId, role)
+    INSERT INTO room_participants (roomId, userId, role)
     VALUES(?, ?, 'listener')
+    ON CONFLICT (roomId, userId) DO UPDATE SET role = excluded.role
   `, [roomId, req.user?.id]);
 
   // Emit real-time Join Event

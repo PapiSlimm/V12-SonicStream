@@ -1,4 +1,4 @@
-import { db } from '../../db.js';
+import { db, sqlYearMonth, sqlSince } from '../../db.js';
 import { GoogleGenAI, Type } from "@google/genai";
 import { config } from '../../config.js';
 
@@ -47,7 +47,7 @@ export class FinancialAIService {
 
     // 3. Growth Rate (Simple Month-over-Month)
     const history = await db.all<{ monthly: number, month: string }>(
-      `SELECT SUM(amount) as monthly, strftime('%Y-%m', created_at) as month 
+      `SELECT SUM(amount) as monthly, ${sqlYearMonth('created_at')} as month 
        FROM ledger_entries 
        WHERE user_id = ? AND account_type = 'USER' AND amount > 0 
        GROUP BY month ORDER BY month DESC LIMIT 2`,
@@ -122,7 +122,7 @@ export class FinancialAIService {
     // 5. Query actual play_history stream count for the past 30 days
     const streamStats = await db.get<{ count: number }>(
       `SELECT COUNT(*) as count FROM play_history 
-       WHERE user_id = ? AND created_at > datetime('now', '-30 days')`,
+       WHERE user_id = ? AND created_at > ${sqlSince('30 days')}`,
       [userId]
     );
     const actualStreamCount = streamStats?.count ?? 0;

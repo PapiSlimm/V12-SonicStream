@@ -431,7 +431,9 @@ router.post('/seed-ai-data', authenticateToken, async (req: AuthRequest, res) =>
 
   for (const t of templates) {
     await run(
-      'INSERT OR IGNORE INTO ai_templates (name, type, preview_url, config, required_tier) VALUES (?, ?, ?, ?, ?)',
+      // ai_templates.name is UNIQUE; ON CONFLICT DO NOTHING is the dialect-safe
+      // equivalent of SQLite's OR IGNORE (which is a syntax error on Postgres).
+      'INSERT INTO ai_templates (name, type, preview_url, config, required_tier) VALUES (?, ?, ?, ?, ?) ON CONFLICT (name) DO NOTHING',
       [t.name, t.type, t.preview_url, t.config, t.required_tier]
     );
   }
