@@ -3,7 +3,6 @@ import { db } from '../db.js';
 import { StripeService } from '../domains/finance/stripe.service.js';
 import { LedgerService } from '../domains/finance/ledger.service.js';
 import { PricingService } from '../domains/finance/pricing.service.js';
-import { IdempotencyService } from '../services/IdempotencyService.js';
 import { eventBus, EVENTS } from '../services/EventBus.js';
 import { notify } from '../domains/social/notification.service.js';
 import { LedgerTransactionType } from '../types.js';
@@ -22,10 +21,25 @@ router.post('/stripe', express.raw({ type: 'application/json' }), async (req: an
   }
 
   try {
-    await IdempotencyService.runIdempotent(`stripe_event_${event.id}`, async () => {
-      await db.run('INSERT OR IGNORE INTO stripe_events (id, type) VALUES (?, ?)', [event.id, event.type]);
+    // Atomic idempotency gate. ON CONFLICT (id) DO NOTHING is valid on BOTH
+    // Postgres and SQLite (3.24+); the previous 'INSERT OR IGNORE' was
+    // SQLite-only and raised a syntax error on Postgres — which would 500 every
+    // live webhook the moment the routing fix lets events actually reach this
+    // handler. stripe_events.id is the PRIMARY KEY, so exactly ONE delivery of a
+    // given event id wins the insert (changes === 1); duplicate or concurrent
+    // retries get changes === 0 and are skipped. This replaces the previous
+    // check-then-insert gate, which was not atomic and could double-process a
+    // payment under concurrent delivery.
+    const gate = await db.run(
+      'INSERT INTO stripe_events (id, type) VALUES (?, ?) ON CONFLICT (id) DO NOTHING',
+      [event.id, event.type]
+    );
+    if ((gate?.changes ?? 0) === 0) {
+      console.log(`[StripeWebhook] Duplicate event ${event.id} ignored (already recorded)`);
+      return res.json({ received: true, duplicate: true });
+    }
 
-      switch (event.type) {
+    switch (event.type) {
 
         case 'checkout.session.completed':
           await handleCheckoutCompleted(event.data.object);
@@ -83,11 +97,16 @@ router.post('/stripe', express.raw({ type: 'application/json' }), async (req: an
       }
 
       await db.run('UPDATE stripe_events SET processed = 1 WHERE id = ?', [event.id]);
-      return { status: 'processed' };
-    });
 
     res.json({ received: true });
   } catch (err: any) {
+    // The gate row is intentionally LEFT in place on failure (processed stays 0).
+    // We never auto-release-and-retry a half-processed payment event, because the
+    // handlers are not yet fully transactional and an automatic retry could
+    // double-record money. Events stuck at processed = 0 are the recovery signal:
+    // they can be replayed from the Stripe dashboard once the cause is fixed.
+    // (Full fix, tracked for a later pass: wrap each handler in one db.transaction
+    // so the side effects and the processed flag commit atomically.)
     console.error(`Error processing webhook ${event?.id}:`, err);
     res.status(500).send(`Webhook Processing Error: ${err.message}`);
   }
