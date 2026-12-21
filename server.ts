@@ -589,10 +589,17 @@ function initRoutes(app: Express) {
     }
   });
 
-  // Readiness Probe Check using ServiceRegistry flags for deterministic health monitoring
+  // Readiness Probe Check using ServiceRegistry flags for deterministic health monitoring.
+  // Readiness must reflect dependency health: the database is REQUIRED to serve any
+  // real request, so a missing/disconnected DB returns HTTP 503 (not 200). Redis has
+  // an in-memory fallback, so it degrades rather than failing readiness. The old code
+  // returned 200 unconditionally, telling the orchestrator the instance was ready even
+  // when it could not serve a single DB-backed request. Point Render's Health Check Path
+  // at /health/ready so a bad instance is kept out of rotation.
   app.get('/health/ready', (req, res) => {
     const health = updateServiceHealthGauges();
-    res.json(health);
+    const ready = !!health.database;
+    res.status(ready ? 200 : 503).json({ ready, ...health });
   });
 
   let lastHealthCheckTime = 0;
