@@ -6,6 +6,14 @@ import path from 'path';
 import { snakeToCamel } from './utils/naming.js';
 import { registry } from './services/ServiceRegistry.js';
 
+// Money columns use Postgres NUMERIC for EXACT decimal storage (floats can't
+// represent cents exactly). node-postgres returns NUMERIC (type OID 1700) as a
+// STRING by default to avoid precision loss; this app treats money as JS numbers
+// (dollars), so parse it back to a number. Any realistic monetary value stays
+// well within JS safe-integer range, and storage + SQL aggregation stay exact in
+// Postgres regardless. Set once at module load, before any query runs.
+pg.types.setTypeParser(1700, (v: string | null) => (v === null ? null : parseFloat(v)));
+
 let db: any = null;
 let isPg = false;
 let isConnected = false;

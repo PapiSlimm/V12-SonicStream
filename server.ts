@@ -1302,6 +1302,10 @@ async function initializeServices(): Promise<void> {
         logger.info('[DB] Schema migrations completed.');
       } catch (migErr: any) {
         logger.error('[DB] runMigrations threw:', migErr?.message, migErr?.stack);
+        if (migErr?.fatal) {
+          logger.error('[DB] FATAL: critical schema missing after migrations — exiting so traffic is not served against a broken database.');
+          process.exit(1);
+        }
       }
     } else {
       logger.warn('[DB] Migrations SKIPPED - gate condition false.');
@@ -1467,6 +1471,10 @@ async function startServer(): Promise<void> {
               logger.info('[API Startup] Schema migrations completed.');
             } catch (migErr: any) {
               logger.error('[API Startup] runMigrations threw:', migErr?.message, migErr?.stack);
+              if (migErr?.fatal) {
+                logger.error('[API Startup] FATAL: critical schema missing after migrations — exiting.');
+                process.exit(1);
+              }
             }
           } else {
             logger.warn('[API Startup] Migrations SKIPPED - gate false.');
