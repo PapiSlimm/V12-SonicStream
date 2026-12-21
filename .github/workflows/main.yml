@@ -44,12 +44,12 @@ jobs:
         run: npm run lint
 
       - name: Typecheck
-        # Not run in CI before. Currently has a backlog of pre-existing errors (missing
-        # @types for three/hls.js/video.js/dashjs, and node16/nodenext extensionless
-        # relative imports) that need triage as a separate pass. Flip continue-on-error
-        # to false once that backlog is cleared, same as the plan for the Test step below.
+        # BLOCKING as of L100.4: on a clean `npm ci` the codebase typechecks with ZERO
+        # errors. The failures previously seen locally were corrupted/truncated vitest
+        # .d.ts files in a stale node_modules on a dev machine (parse errors, which
+        # skipLibCheck cannot mask) — a clean install, which CI always does, has none of
+        # that. A type error must now stop the deploy.
         run: npm run typecheck
-        continue-on-error: true
 
       - name: Build
         run: npm run build
@@ -69,62 +69,37 @@ jobs:
           path: dist/
           retention-days: 1
 
-  # ── Deploy to Cloud Run ───────────────────────────────────────────────────────
+  # ── Deploy to Render ──────────────────────────────────────────────────────────
+  # The app is hosted on Render. This job triggers a Render deploy via a Deploy Hook
+  # and runs ONLY after build-and-test (lint + blocking typecheck + build + tests)
+  # passes, so a red build never reaches production. The previous job deployed to
+  # Google Cloud Run, which the app no longer uses, and failed on every push.
+  #
+  # One-time setup:
+  #   1. Render dashboard -> the SonicStream service -> Settings -> Deploy Hook -> copy URL.
+  #   2. GitHub repo -> Settings -> Secrets and variables -> Actions -> New repository secret:
+  #        RENDER_DEPLOY_HOOK_URL = <that URL>
+  #   3. For a fully CI-gated pipeline, turn OFF the service's own Auto-Deploy in Render
+  #      (Settings -> Build & Deploy -> Auto-Deploy: No) so this hook is the single deploy
+  #      path. If Auto-Deploy stays on, Render ALSO deploys on push, independent of CI.
   deploy:
-    name: Deploy to Cloud Run
+    name: Deploy to Render
     needs: build-and-test
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write   # needed for Workload Identity Federation
 
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Authenticate to Google Cloud
-        uses: google-github-actions/auth@v2
-        with:
-          credentials_json: ${{ secrets.GCP_SA_KEY }}
-          # Alternatively, use Workload Identity (no long-lived key needed):
-          # workload_identity_provider: projects/123/locations/global/workloadIdentityPools/...
-          # service_account: deploy-sa@your-project.iam.gserviceaccount.com
-
-      - name: Set up Cloud SDK
-        uses: google-github-actions/setup-gcloud@v2
-
-      - name: Configure Docker for Artifact Registry
-        run: gcloud auth configure-docker ${{ secrets.CLOUD_RUN_REGION }}-docker.pkg.dev --quiet
-
-      - name: Build & push Docker image
+      - name: Trigger Render deploy
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
         run: |
-          IMAGE="${{ secrets.CLOUD_RUN_REGION }}-docker.pkg.dev/${{ secrets.GCP_PROJECT_ID }}/sonicstream/app:${{ github.sha }}"
-          docker build \
-            --build-arg VITE_STRIPE_PUBLISHABLE_KEY="${{ secrets.VITE_STRIPE_PUBLISHABLE_KEY }}" \
-            --tag "$IMAGE" .
-          docker push "$IMAGE"
-          echo "IMAGE=$IMAGE" >> $GITHUB_ENV
-
-      - name: Deploy to Cloud Run
-        run: |
-          gcloud run deploy ${{ secrets.CLOUD_RUN_SERVICE }} \
-            --image "$IMAGE" \
-            --region ${{ secrets.CLOUD_RUN_REGION }} \
-            --platform managed \
-            --allow-unauthenticated \
-            --port 8080 \
-            --memory 1Gi \
-            --cpu 1 \
-            --min-instances 1 \
-            --max-instances 10 \
-            --concurrency 80 \
-            --timeout 60 \
-            --set-env-vars "NODE_ENV=production,DATABASE_URL=${{ secrets.DATABASE_URL }},REDIS_URL=${{ secrets.REDIS_URL }},STRIPE_SECRET_KEY=${{ secrets.STRIPE_SECRET_KEY }},STRIPE_WEBHOOK_SECRET=${{ secrets.STRIPE_WEBHOOK_SECRET }},JWT_SECRET=${{ secrets.JWT_SECRET }},APP_URL=${{ secrets.APP_URL }},FRONTEND_URL=${{ secrets.FRONTEND_URL }},GOOGLE_CLOUD_BUCKET=${{ secrets.GOOGLE_CLOUD_BUCKET }},GOOGLE_APPLICATION_CREDENTIALS=/app/firebase-service-account.json,GEMINI_API_KEY=${{ secrets.GEMINI_API_KEY }},ENABLE_PAYMENTS=${{ secrets.ENABLE_PAYMENTS }}" \
-            --set-secrets "/app/firebase-service-account.json=FIREBASE_SERVICE_ACCOUNT:latest" \
-            --quiet
-
-      - name: Show service URL
-        run: |
-          gcloud run services describe ${{ secrets.CLOUD_RUN_SERVICE }} \
-            --region ${{ secrets.CLOUD_RUN_REGION }} \
-            --format 'value(status.url)'
+          if [ -z "$RENDER_DEPLOY_HOOK_URL" ]; then
+            echo "RENDER_DEPLOY_HOOK_URL secret is not set - cannot trigger a Render deploy."
+            echo "Add it in GitHub -> Settings -> Secrets and variables -> Actions"
+            echo "(value from Render -> service -> Settings -> Deploy Hook)."
+            exit 1
+          fi
+          echo "Triggering Render deploy..."
+          HTTP=$(curl -fsS -w "%{http_code}" -o render_resp.json -X POST "$RENDER_DEPLOY_HOOK_URL")
+          echo "Render responded HTTP $HTTP"
+          cat render_resp.json 2>/dev/null || true
