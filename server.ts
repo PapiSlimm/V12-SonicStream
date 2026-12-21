@@ -107,8 +107,17 @@ let httpServer: http.Server | null = null;
 
 function initApp(app: Express) {
   // 1. VERY TOP: Stripe/Bandcamp Webhooks need raw body
-  app.post('/api/bandcamp/webhook', express.raw({ type: 'application/json' }), bandcampWebhookRouter);
-  app.post('/api/webhooks/stripe', express.raw({ type: 'application/json' }), stripeWebhookRouter);
+  // Mount webhooks with app.use(prefix, router), NOT app.post(fullpath, router).
+  // app.post(fullpath, router) does NOT strip the matched path before handing
+  // off to the router, so the inner `router.post('/stripe')` / `router.post('/')`
+  // never matched — EVERY Stripe and Bandcamp webhook fell through to a 404, and
+  // payments, subscription upgrades and affiliate commissions were silently never
+  // recorded. app.use strips the prefix so the inner routes resolve. Verified
+  // against express 4.22 (a 404 before this change, 200 after).
+  app.use('/api/bandcamp/webhook', express.raw({ type: 'application/json' }), bandcampWebhookRouter);
+  // webhooks.ts attaches express.raw() on its own `router.post('/stripe')`, so no
+  // outer raw parser is needed here.
+  app.use('/api/webhooks', stripeWebhookRouter);
   // V12 ecosystem webhooks are signed over the raw bytes (V12-Signature) — must precede express.json.
   app.post('/api/ecosystem/webhook', customRateLimit({ max: 120 }), express.raw({ type: '*/*', limit: '256kb' }), ecosystemWebhookHandler);
 

@@ -4,7 +4,6 @@ import { run, get } from '../../db.js';
 import { AppError } from '../../middleware/error.js';
 import { config } from '../../config.js';
 import { StripeService } from './stripe.service.js';
-import { LedgerService } from './ledger.service.js';
 import { DynamicPricingService, PricingContext } from './dynamic-pricing.service.js';
 
 const router = Router();
@@ -80,26 +79,24 @@ router.get('/booking/success', authenticateToken, async (req: AuthRequest, res) 
   const { session_id } = req.query;
   if (!session_id) throw new AppError('Missing session_id', 400);
 
+  // Verify the session directly with Stripe. The authoritative, idempotent
+  // ledger write for this booking happens in the Stripe webhook
+  // (checkout.session.completed) — NOT here. This return endpoint only confirms
+  // payment status back to the user.
+  //
+  // The previous code called LedgerService.recordTransaction({...}) — a method
+  // that does not exist on LedgerService (the real method is
+  // createBalancedTransaction with a different entry shape). So this route threw
+  // at runtime on every successful booking, AND, had it worked, it would have
+  // double-recorded the payment the webhook already books. Both problems go away
+  // by letting the webhook be the single source of truth.
   const session = await StripeService.retrieveCheckoutSession(session_id as string);
-  const totalAmount = (session.amount_total ?? 0) / 100;
-  const platformFee = (session.metadata as any)?.platformFee
-    ? parseInt((session.metadata as any).platformFee, 10) / 100
-    : totalAmount * 0.12;
-  const artistId = (session.metadata as any)?.artistId;
-  const artistAmount = totalAmount - platformFee;
+  const paid = session.payment_status === 'paid' || session.status === 'complete';
 
-  await LedgerService.recordTransaction({
-    type: 'BOOKING_PAYMENT',
-    amount: totalAmount,
-    entries: [
-      { account: 'PROCESSOR_CLEARING', amount: totalAmount, direction: 'DEBIT' },
-      { account: 'PLATFORM_REVENUE', amount: platformFee, direction: 'CREDIT' },
-      { account: `USER_BALANCE_${artistId ?? ''}`, amount: artistAmount, direction: 'CREDIT' },
-    ],
-    metadata: { buyerId: req.user?.id, artistId, sessionId: session_id },
+  res.json({
+    success: paid,
+    message: paid ? 'Booking payment confirmed' : 'Payment is still processing',
   });
-
-  res.json({ success: true, message: 'Booking payment recorded' });
 });
 
 // ── 3. Subscription checkout ──────────────────────────────────────────────────

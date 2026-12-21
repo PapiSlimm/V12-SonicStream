@@ -34,56 +34,65 @@ export class LedgerService {
     // Get the primary user if any
     const primaryUserId = params.entries.find(e => e.userId && e.accountType === 'USER')?.userId || null;
 
+    // Ensure any USER wallets exist BEFORE the atomic write. ensureWallet is
+    // idempotent and safe to repeat; keeping it out of the critical section
+    // keeps the transaction small.
+    for (const entry of params.entries) {
+      if (entry.userId && entry.accountType === 'USER') {
+        await this.ensureWallet(entry.userId);
+      }
+    }
+
+    // Write the header + all entries on a SINGLE dedicated connection so the
+    // double-entry transaction is genuinely atomic. The previous code issued
+    // BEGIN/COMMIT/ROLLBACK via db.run(), which on Postgres borrows a pooled
+    // connection PER statement — so BEGIN, the INSERTs and COMMIT could each land
+    // on different connections. That is not a transaction at all: a mid-write
+    // failure could leave an unbalanced ledger with no rollback. (It also used
+    // SQLite-only 'BEGIN TRANSACTION' syntax.) db.transaction() runs the whole
+    // callback on one client and rolls back automatically if the callback throws.
     try {
-      await db.run('BEGIN TRANSACTION');
-
-      // 2. Create Transaction Header
-      await db.run(
-        `INSERT INTO ledger_transactions (
-          id, tenant_id, user_id, type, amount, status, stripe_session_id, metadata, reference
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          transactionId,
-          params.tenantId,
-          primaryUserId,
-          params.type,
-          mainAmount,
-          LedgerTransactionStatus.COMPLETED,
-          params.stripeSessionId || null,
-          params.metadata ? JSON.stringify(params.metadata) : null,
-          params.reference || null
-        ]
-      );
-
-      // 3. Create Entries
-      for (const entry of params.entries) {
-        const entryId = `ent_${Math.random().toString(36).substr(2, 9)}`;
-        await db.run(
-          `INSERT INTO ledger_entries (
-            id, tenant_id, transaction_id, account_type, user_id, type, amount, description
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      await db.transaction(async (tx: any) => {
+        // Transaction header
+        await tx.run(
+          `INSERT INTO ledger_transactions (
+            id, tenant_id, user_id, type, amount, status, stripe_session_id, metadata, reference
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
-            entryId,
-            params.tenantId,
             transactionId,
-            entry.accountType,
-            entry.userId || null,
-            entry.amount > 0 ? 'credit' : 'debit',
-            entry.amount,
-            params.description
+            params.tenantId,
+            primaryUserId,
+            params.type,
+            mainAmount,
+            LedgerTransactionStatus.COMPLETED,
+            params.stripeSessionId || null,
+            params.metadata ? JSON.stringify(params.metadata) : null,
+            params.reference || null
           ]
         );
 
-        // Ensure wallet exists if needed
-        if (entry.userId && entry.accountType === 'USER') {
-          await this.ensureWallet(entry.userId);
+        // Entries
+        for (const entry of params.entries) {
+          const entryId = `ent_${Math.random().toString(36).substr(2, 9)}`;
+          await tx.run(
+            `INSERT INTO ledger_entries (
+              id, tenant_id, transaction_id, account_type, user_id, type, amount, description
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              entryId,
+              params.tenantId,
+              transactionId,
+              entry.accountType,
+              entry.userId || null,
+              entry.amount > 0 ? 'credit' : 'debit',
+              entry.amount,
+              params.description
+            ]
+          );
         }
-      }
-
-      await db.run('COMMIT');
+      });
       return transactionId;
     } catch (err) {
-      await db.run('ROLLBACK');
       console.error('[LedgerService] Failed to create balanced transaction:', err);
       throw err;
     }
