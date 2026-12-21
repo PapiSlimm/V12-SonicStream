@@ -88,7 +88,7 @@ router.put('/:id', authenticateToken, async (req: AuthRequest, res) => {
 
   // Check if user is owner or collaborator with editor role
   const collab = await get('SELECT role FROM playlist_collaborators WHERE playlist_id = ? AND user_id = ?', [id, req.user?.id]);
-  if (!collab) throw new AppError('Access denied', 403);
+  if (!collab || collab.role === 'viewer') throw new AppError('Access denied', 403);
 
   const playlist = await get<any>('SELECT * FROM playlists WHERE id = ?', [id]);
   if (!playlist) throw new AppError('Playlist not found', 404);

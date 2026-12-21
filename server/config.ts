@@ -175,12 +175,18 @@ export const config = {
 
 // Log configuration (without secrets)
 export function logConfig(): void {
-  const safeConfig = { ...config };
-  // Redact secrets
-  const secretKeys = ['JWT_SECRET', 'JWT_REFRESH_SECRET', 'COOKIE_SECRET', 'STRIPE_SECRET_KEY', 'TWILIO_AUTH_TOKEN'];
-  for (const key of secretKeys) {
-    if (safeConfig[key as keyof typeof safeConfig]) {
-      (safeConfig as any)[key] = '***REDACTED***';
+  const safeConfig: any = { ...config };
+  // Redact every credential-like value by PATTERN, not a hand-maintained list.
+  // The old list missed DATABASE_URL / REDIS_URL (connection strings that carry
+  // passwords), STRIPE_WEBHOOK_SECRET, and every AI API key — so they printed in
+  // full. Anything whose name looks like a secret, or is a known connection
+  // string, is masked, and new secrets are covered automatically.
+  const isSecretKey = (k: string) =>
+    /(SECRET|TOKEN|PASSWORD|PASS|API_KEY|_KEY|CREDENTIALS|DSN)/i.test(k) ||
+    /^(DATABASE_URL|DATABASE_READ_URL|REDIS_URL)$/.test(k);
+  for (const key of Object.keys(safeConfig)) {
+    if (isSecretKey(key) && typeof safeConfig[key] === 'string' && safeConfig[key].length > 0) {
+      safeConfig[key] = '***REDACTED***';
     }
   }
   console.log('📋 SonicStream Configuration:');
