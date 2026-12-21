@@ -73,6 +73,10 @@ router.delete('/:id', authenticateToken, requireArtist, async (req: AuthRequest,
 router.post('/:id/go-live', authenticateToken, async (req: AuthRequest, res) => {
   const ev = await get<any>('SELECT * FROM events WHERE id = ?', [req.params.id]);
   if (!ev) throw new AppError('Event not found', 404);
+  // Ownership check: only the event's organizer may put it live. Without this,
+  // any logged-in user could flip ANY event live AND trigger the broadcast below
+  // that notifies every user on the platform (SELECT id FROM users).
+  if (ev.organizerId !== req.user?.id) throw new AppError('Unauthorized', 403);
   const eventTitle = ev.title || 'Live Music Showcase';
 
   await run("UPDATE events SET is_live = 1, status = 'live' WHERE id = ?", [req.params.id]);
