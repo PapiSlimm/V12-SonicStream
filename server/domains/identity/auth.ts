@@ -64,15 +64,34 @@ export function getRBACDetails(userType: string | undefined): { roles: string[];
 }
 
 async function verifyGoogleToken(idToken: string): Promise<{ uid: string; email: string }> {
-  const response = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${idToken}`);
+  const response = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`);
   if (!response.ok) {
+    // Google's tokeninfo endpoint validates the signature and expiry for us and
+    // returns non-200 for an invalid/expired token.
     throw new Error('Invalid Google token');
   }
-  const data = (await response.json()) as { sub: string; email?: string };
+  const data = (await response.json()) as { sub?: string; email?: string; email_verified?: string | boolean; aud?: string };
   if (!data.sub) {
     throw new Error('Google token contains no sub');
   }
-  return { uid: `google:${data.sub}`, email: data.email || '' };
+
+  // AUDIENCE VALIDATION: a Google ID token is only trustworthy for THIS app when
+  // its `aud` matches one of our own OAuth client IDs. Without this check an ID
+  // token minted for ANY other Google app could be replayed to log in here
+  // (token confusion). Fail CLOSED: if no client ID is configured, reject Google
+  // tokens rather than trust an unvalidated audience.
+  const allowed = (process.env.GOOGLE_CLIENT_ID || process.env.GOOGLE_OAUTH_CLIENT_ID || process.env.VITE_GOOGLE_CLIENT_ID || '')
+    .split(',').map(s => s.trim()).filter(Boolean);
+  if (allowed.length === 0) {
+    throw new Error('Google sign-in is not configured (GOOGLE_CLIENT_ID unset) — refusing to trust an unvalidated token audience');
+  }
+  if (!data.aud || !allowed.includes(data.aud)) {
+    throw new Error('Google token audience mismatch');
+  }
+
+  // Only trust the email address if Google asserts it is verified.
+  const emailVerified = data.email_verified === 'true' || data.email_verified === true;
+  return { uid: `google:${data.sub}`, email: emailVerified ? (data.email || '') : '' };
 }
 
 async function verifySpotifyToken(accessToken: string): Promise<{ uid: string; email: string }> {

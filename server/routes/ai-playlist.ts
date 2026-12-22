@@ -47,7 +47,10 @@ async function ensureCuratorsSeeded() {
   console.log(`[Curators Database] Self-seeding real-world active industry curators...`);
   for (const curator of REAL_WORLD_CURATORS) {
     await run(
-      'INSERT OR IGNORE INTO playlist_curators (name, genre, followers, email, spotify, response_rate) VALUES (?, ?, ?, ?, ?, ?)',
+      // playlist_curators has no unique key, so SQLite's OR IGNORE never actually
+      // deduped here — and OR IGNORE is a syntax error on Postgres. Plain INSERT
+      // preserves the existing behaviour and works on both engines.
+      'INSERT INTO playlist_curators (name, genre, followers, email, spotify, response_rate) VALUES (?, ?, ?, ?, ?, ?)',
       [curator.name, curator.genre, curator.followers, curator.email, curator.spotify, curator.response_rate]
     );
   }

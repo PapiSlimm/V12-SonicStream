@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { all, get, run } from '../../db.js';
+import { all, get, run, sqlNow } from '../../db.js';
 import { authenticateToken, AuthRequest, requirePro } from '../identity/auth.js';
 import { revenueBlocker } from '../../middleware/revenueBlocker.js';
 import { z } from 'zod';
@@ -35,7 +35,7 @@ router.post('/price', authenticateToken, requirePro, revenueBlocker, async (req:
   // Demand: confirmed bookings in the next 30d
   const booked = await get<{ cnt: number }>(`
     SELECT COUNT(*) as cnt FROM bookings 
-    WHERE artist_id = ? AND start_time > datetime('now') AND status != 'cancelled'
+    WHERE artist_id = ? AND start_time > ${sqlNow()} AND status != 'cancelled'
   `, [artistId]);
 
   const basePrice = artist.price ?? (artist.priceCents ? artist.priceCents / 100 : 0);
@@ -142,7 +142,7 @@ router.get('/events', async (req, res) => {
     SELECT e.*, a.name as artist_name 
     FROM events e 
     JOIN artists a ON e.artist_id = a.id
-    WHERE e.date > datetime('now')
+    WHERE e.date > ${sqlNow()}
   `;
   const params: any[] = [];
 

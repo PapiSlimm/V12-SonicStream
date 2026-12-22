@@ -78,8 +78,8 @@ router.get('/status/:id', authenticateToken, async (req, res) => {
   }
 });
 
-// Store a new compilation bundle
-router.post('/compilations', async (req, res) => {
+// Store a new compilation bundle (auth required — it's a DB write).
+router.post('/compilations', authenticateToken, async (req, res) => {
   try {
     const { trackIds } = req.body;
     if (!trackIds || !Array.isArray(trackIds)) {

@@ -133,6 +133,15 @@ router.post('/commission-trigger', authenticateToken, async (req: AuthRequest, r
 
     const aff = affiliate as any;
 
+    // A commission is real money owed, so it must never be mintable from a
+    // user-callable endpoint. You may only register that YOU were referred:
+    // requiring referredUserId === caller stops an affiliate from fabricating
+    // referrals for arbitrary user ids to inflate their referral count (and thus
+    // their tier rate).
+    if (referredUserId !== req.user!.id) {
+      return res.status(403).json({ error: 'You can only register your own referral' });
+    }
+
     // Check if already referred
     const isReferred = await get('SELECT id FROM referrals WHERE referredUserId = ?', [referredUserId]);
     if (isReferred) {
@@ -153,33 +162,15 @@ router.post('/commission-trigger', authenticateToken, async (req: AuthRequest, r
     const newCount = aff.referralCount + 1;
     await run('UPDATE affiliates SET referralCount = ? WHERE id = ?', [newCount, aff.id]);
 
-    // 3) Calculate commission based on subscription cost
-    // Let's assume standard subscription costs: creator: $10, pro: $29, visionary: $99, enterprise: $299
-    let subPriceCents = 0;
-    if (subscriptionTier === 'creator') subPriceCents = 1000;
-    else if (subscriptionTier === 'pro') subPriceCents = 2900;
-    else if (subscriptionTier === 'visionary') subPriceCents = 9900;
-    else if (subscriptionTier === 'enterprise') subPriceCents = 29900;
-
-    const rate = calculateTierRate(newCount);
-    const amountCents = Math.round(subPriceCents * rate);
-
-    if (amountCents > 0) {
-      const commissionId = `comm_${Math.random().toString(36).substr(2, 9)}`;
-      const mockPaymentId = `sub_pay_${Math.random().toString(36).substr(2, 12)}`;
-
-      await run(
-        `INSERT INTO affiliate_commissions (id, tenantId, affiliateId, referredUserId, amountCents, subscriptionPaymentId, payoutStatus)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
-        [commissionId, effectiveTenant, aff.id, referredUserId, amountCents, mockPaymentId, 'pending']
-      );
-
-      // 4) Add earnings to affiliate totals
-      const newEarnings = aff.earningsCents + amountCents;
-      await run('UPDATE affiliates SET earningsCents = ? WHERE id = ?', [newEarnings, aff.id]);
-    }
-
-    res.json({ success: true, count: newCount, commissionEarntCents: amountCents });
+    // 3) Commissions are NO LONGER created here. A commission represents real
+    // money owed, so it is recorded ONLY in response to a VERIFIED Stripe payment
+    // — inside the Stripe webhook (checkout.session.completed), keyed to the real
+    // payment/session id. The previous code fabricated a commission on every call
+    // with a random `sub_pay_…` id and credited earningsCents, so any logged-in
+    // user could mint affiliate earnings out of thin air. The referral link is
+    // recorded above; the payout is booked later, when the payment actually
+    // clears through the webhook.
+    res.json({ success: true, count: newCount, referralLogged: true });
   } catch (error: any) {
     res.status(400).json({ error: error.message });
   }

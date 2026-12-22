@@ -107,8 +107,17 @@ let httpServer: http.Server | null = null;
 
 function initApp(app: Express) {
   // 1. VERY TOP: Stripe/Bandcamp Webhooks need raw body
-  app.post('/api/bandcamp/webhook', express.raw({ type: 'application/json' }), bandcampWebhookRouter);
-  app.post('/api/webhooks/stripe', express.raw({ type: 'application/json' }), stripeWebhookRouter);
+  // Mount webhooks with app.use(prefix, router), NOT app.post(fullpath, router).
+  // app.post(fullpath, router) does NOT strip the matched path before handing
+  // off to the router, so the inner `router.post('/stripe')` / `router.post('/')`
+  // never matched — EVERY Stripe and Bandcamp webhook fell through to a 404, and
+  // payments, subscription upgrades and affiliate commissions were silently never
+  // recorded. app.use strips the prefix so the inner routes resolve. Verified
+  // against express 4.22 (a 404 before this change, 200 after).
+  app.use('/api/bandcamp/webhook', express.raw({ type: 'application/json' }), bandcampWebhookRouter);
+  // webhooks.ts attaches express.raw() on its own `router.post('/stripe')`, so no
+  // outer raw parser is needed here.
+  app.use('/api/webhooks', stripeWebhookRouter);
   // V12 ecosystem webhooks are signed over the raw bytes (V12-Signature) — must precede express.json.
   app.post('/api/ecosystem/webhook', customRateLimit({ max: 120 }), express.raw({ type: '*/*', limit: '256kb' }), ecosystemWebhookHandler);
 
@@ -580,10 +589,17 @@ function initRoutes(app: Express) {
     }
   });
 
-  // Readiness Probe Check using ServiceRegistry flags for deterministic health monitoring
+  // Readiness Probe Check using ServiceRegistry flags for deterministic health monitoring.
+  // Readiness must reflect dependency health: the database is REQUIRED to serve any
+  // real request, so a missing/disconnected DB returns HTTP 503 (not 200). Redis has
+  // an in-memory fallback, so it degrades rather than failing readiness. The old code
+  // returned 200 unconditionally, telling the orchestrator the instance was ready even
+  // when it could not serve a single DB-backed request. Point Render's Health Check Path
+  // at /health/ready so a bad instance is kept out of rotation.
   app.get('/health/ready', (req, res) => {
     const health = updateServiceHealthGauges();
-    res.json(health);
+    const ready = !!health.database;
+    res.status(ready ? 200 : 503).json({ ready, ...health });
   });
 
   let lastHealthCheckTime = 0;
@@ -1293,6 +1309,10 @@ async function initializeServices(): Promise<void> {
         logger.info('[DB] Schema migrations completed.');
       } catch (migErr: any) {
         logger.error('[DB] runMigrations threw:', migErr?.message, migErr?.stack);
+        if (migErr?.fatal) {
+          logger.error('[DB] FATAL: critical schema missing after migrations — exiting so traffic is not served against a broken database.');
+          process.exit(1);
+        }
       }
     } else {
       logger.warn('[DB] Migrations SKIPPED - gate condition false.');
@@ -1458,6 +1478,10 @@ async function startServer(): Promise<void> {
               logger.info('[API Startup] Schema migrations completed.');
             } catch (migErr: any) {
               logger.error('[API Startup] runMigrations threw:', migErr?.message, migErr?.stack);
+              if (migErr?.fatal) {
+                logger.error('[API Startup] FATAL: critical schema missing after migrations — exiting.');
+                process.exit(1);
+              }
             }
           } else {
             logger.warn('[API Startup] Migrations SKIPPED - gate false.');

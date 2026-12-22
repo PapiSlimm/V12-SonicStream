@@ -28,14 +28,31 @@ for (const k of ['STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET', 'STRIPE_PUBLISHAB
 // Validate required variables
 function validateEnvVar(name: string, minLength: number = 1): string {
   const value = process.env[name];
-  if (!value || value.length < minLength) {
-    console.warn(`⚠️  Warning: Required environment variable ${name} is not set or is too short. using fallback.`);
+  const isProd = (process.env.NODE_ENV || 'development') === 'production';
+  if (!value) {
+    // Production MUST NOT run on a random fallback secret. A fabricated
+    // JWT_SECRET silently breaks auth: every restart invalidates all sessions,
+    // each instance in a multi-instance deploy rejects the others' tokens, and
+    // the shared cross-app (ecosystem SSO) secret stops matching its peers.
+    // Fail-closed so a missing secret surfaces at deploy time, loudly.
+    if (isProd && name.includes('SECRET')) {
+      throw new Error(
+        `[config] FATAL: required secret ${name} is not set in production. Refusing to boot on a ` +
+        `random fallback (it would break authentication and cross-app SSO). Set ${name} and redeploy.`
+      );
+    }
+    console.warn(`⚠️  Warning: environment variable ${name} is not set.`);
     if (name.includes('SECRET')) {
       const fallback = crypto.randomBytes(32).toString('hex');
-      console.warn(`   Using temporary secure fallback for ${name}`);
+      console.warn(`   Using a temporary DEV-ONLY fallback for ${name} (NODE_ENV != production).`);
       return fallback;
     }
     return '';
+  }
+  if (value.length < minLength) {
+    // Present but weak. Warn — but never swap in a random fallback (that would
+    // rotate the secret on every restart and break multi-instance auth / SSO).
+    console.warn(`⚠️  Warning: ${name} is shorter than the recommended ${minLength} characters; using the provided value — strengthen it when you can.`);
   }
   return value;
 }
@@ -158,12 +175,18 @@ export const config = {
 
 // Log configuration (without secrets)
 export function logConfig(): void {
-  const safeConfig = { ...config };
-  // Redact secrets
-  const secretKeys = ['JWT_SECRET', 'JWT_REFRESH_SECRET', 'COOKIE_SECRET', 'STRIPE_SECRET_KEY', 'TWILIO_AUTH_TOKEN'];
-  for (const key of secretKeys) {
-    if (safeConfig[key as keyof typeof safeConfig]) {
-      (safeConfig as any)[key] = '***REDACTED***';
+  const safeConfig: any = { ...config };
+  // Redact every credential-like value by PATTERN, not a hand-maintained list.
+  // The old list missed DATABASE_URL / REDIS_URL (connection strings that carry
+  // passwords), STRIPE_WEBHOOK_SECRET, and every AI API key — so they printed in
+  // full. Anything whose name looks like a secret, or is a known connection
+  // string, is masked, and new secrets are covered automatically.
+  const isSecretKey = (k: string) =>
+    /(SECRET|TOKEN|PASSWORD|PASS|API_KEY|_KEY|CREDENTIALS|DSN)/i.test(k) ||
+    /^(DATABASE_URL|DATABASE_READ_URL|REDIS_URL)$/.test(k);
+  for (const key of Object.keys(safeConfig)) {
+    if (isSecretKey(key) && typeof safeConfig[key] === 'string' && safeConfig[key].length > 0) {
+      safeConfig[key] = '***REDACTED***';
     }
   }
   console.log('📋 SonicStream Configuration:');

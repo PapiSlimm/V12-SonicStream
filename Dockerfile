@@ -14,6 +14,12 @@ RUN npm run build
 # ---- Production stage ----
 FROM node:20-alpine
 
+# MEDIA PIPELINE: the transcode / mastering / highlight workers spawn `ffmpeg`.
+# Alpine ships none by default, so without this every HLS transcode and mastering
+# job dies with ENOENT. Render builds THIS Dockerfile (dockerfilePath ./Dockerfile),
+# so ffmpeg MUST be here — not only in Dockerfile.prod, which Render does not use.
+RUN apk add --no-cache ffmpeg
+
 WORKDIR /app
 COPY package*.json ./
 # Production deps only. --ignore-scripts is REQUIRED here: postinstall triggers

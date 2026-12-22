@@ -1,4 +1,4 @@
-import { all, get } from '../../db.js';
+import { all, get, sqlAgeHours } from '../../db.js';
 
 export class FeedService {
   /**
@@ -34,7 +34,7 @@ export class FeedService {
                  ((SELECT COUNT(*) FROM post_interactions WHERE post_id = p.id AND type = 'share') * 5.0) +
                  (CASE WHEN u.is_pro = 1 OR p.is_promotion = 1 THEN 50 ELSE 0 END)
                ) / 
-               power((julianday('now') - julianday(p.created_at)) * 24 + 1, 1.2)
+               power(${sqlAgeHours('p.created_at')} + 1, 1.2)
              ) as rank_score
       FROM posts p 
       JOIN users u ON p.user_id = u.id

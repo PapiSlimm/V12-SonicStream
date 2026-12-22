@@ -1644,7 +1644,112 @@ export async function runMigrations(): Promise<void> {
   await execEach(`CREATE TABLE IF NOT EXISTS ecosystem_inbox (
       id TEXT PRIMARY KEY, source TEXT NOT NULL, event_type TEXT NOT NULL, payload_json TEXT NOT NULL, received_at TEXT NOT NULL)`).catch((e:any) => console.error("[MigrationService] block #64c failed:", e?.message));
 
+  // Optional, gated money-precision migration (see function below). Runs ONLY
+  // when MIGRATE_MONEY_NUMERIC=1, so it never rewrites populated tables
+  // unexpectedly — enable it deliberately after taking a backup.
+  await migrateMoneyColumnsToNumeric();
+
+  // ── Critical-table verification (fail-fast) ──────────────────────────────
+  // execEach() swallows per-statement errors, so historically a failed CREATE
+  // for a core table was only logged and the app booted with no `users` or
+  // ledger_* tables, 500-ing every request (the Aug-2026 outage). Verify the
+  // non-negotiable tables actually exist before declaring success, and throw a
+  // FATAL error if any are missing so boot/deploy aborts instead of serving a
+  // structurally broken app.
+  await verifyCriticalTables();
+
   console.log('[MigrationService] Database schema migrations completed successfully.');
+}
+
+// Authoritative currency columns (dollars). Scores, ratios and rates
+// (loyalty_score, refund_rate, growth_rate, profitFeeRatePercent, ...) are NOT
+// money and are deliberately excluded.
+const MONEY_COLUMNS: Array<[string, string]> = [
+  ['users', 'balance'], ['users', 'credits'],
+  ['wallets', 'available_balance'], ['wallets', 'pending_balance'],
+  ['ledger_transactions', 'amount'],
+  ['ledger_entries', 'amount'],
+  ['payouts', 'amount'], ['payouts', 'fee'], ['payouts', 'net_amount'],
+  ['royalties', 'amount'],
+  ['royalty_statements', 'amount'],
+  ['bookings', 'total_amount'], ['bookings', 'deposit_amount'],
+  ['bookings', 'commission_amount'], ['bookings', 'rider_costs'],
+  ['direct_sales', 'amount'], ['direct_sales', 'artist_revenue'], ['direct_sales', 'platform_revenue'],
+  ['event_sales', 'amount'],
+  ['credit_transactions', 'amount'],
+  ['room_purchases', 'amount'],
+  ['bst_sales', 'amount'],
+  ['printorders', 'amountcharged'],
+  ['artists', 'price'], ['tracks', 'price'], ['events', 'price'], ['subscriptions', 'price'],
+  ['bst_products', 'price'], ['posts', 'price'], ['rooms', 'price'],
+  ['cart_items', 'price'], ['autopilot_runs', 'price'],
+];
+
+/**
+ * Converts float (REAL / double precision) money columns to NUMERIC(14,2) for
+ * EXACT decimal storage. GATED behind MIGRATE_MONEY_NUMERIC=1 because ALTER
+ * COLUMN TYPE rewrites the table and takes a lock — run it deliberately, after a
+ * backup, during a maintenance window. Idempotent: a column already NUMERIC, or
+ * a table/column that doesn't exist, is skipped, so it's safe to leave the flag
+ * on across deploys. Postgres only (SQLite has no exact decimal type; dev is
+ * float either way). Non-fatal: logs a per-column report and never aborts boot.
+ */
+async function migrateMoneyColumnsToNumeric(): Promise<void> {
+  if (process.env.MIGRATE_MONEY_NUMERIC !== '1') return;
+  if (!isPostgres()) {
+    console.log('[MigrationService] MIGRATE_MONEY_NUMERIC=1 but engine is not Postgres — skipping (SQLite has no exact decimal type).');
+    return;
+  }
+  console.log('[MigrationService] MIGRATE_MONEY_NUMERIC=1 — converting float money columns to NUMERIC(14,2)...');
+  let converted = 0, skipped = 0, failed = 0;
+  for (const [table, col] of MONEY_COLUMNS) {
+    try {
+      const info: any = await exec(
+        `SELECT data_type FROM information_schema.columns WHERE table_name = '${table}' AND column_name = '${col}'`
+      );
+      const rows = info?.rows ?? [];
+      if (rows.length === 0) { skipped++; continue; }                // table or column absent
+      if (rows[0].data_type === 'numeric') { skipped++; continue; }  // already converted
+      await exec(`ALTER TABLE ${table} ALTER COLUMN ${col} TYPE NUMERIC(14,2) USING ROUND(${col}::numeric, 2)`);
+      console.log(`[MigrationService]   ${table}.${col}: ${rows[0].data_type} -> numeric(14,2)`);
+      converted++;
+    } catch (e: any) {
+      failed++;
+      console.error(`[MigrationService]   FAILED ${table}.${col}: ${e?.message}`);
+    }
+  }
+  console.log(`[MigrationService] Money conversion complete: ${converted} converted, ${skipped} skipped, ${failed} failed.`);
+}
+
+const CRITICAL_TABLES = ['users', 'ledger_transactions', 'ledger_entries', 'stripe_events'];
+
+/**
+ * Verifies the non-negotiable tables exist and are queryable after migrations.
+ * Throws a fatal error (err.fatal = true) listing anything missing, so callers
+ * can abort boot/deploy rather than serve an app whose authentication and money
+ * flows are structurally broken. Portable across Postgres and SQLite: a SELECT
+ * against a missing table throws on both engines.
+ */
+async function verifyCriticalTables(): Promise<void> {
+  const missing: string[] = [];
+  for (const t of CRITICAL_TABLES) {
+    try {
+      await exec(`SELECT 1 FROM ${t} LIMIT 1`);
+    } catch (e: any) {
+      missing.push(`${t} (${e?.message || 'unknown error'})`);
+    }
+  }
+  if (missing.length > 0) {
+    const err: any = new Error(
+      `[MigrationService] CRITICAL TABLE VERIFICATION FAILED — missing or unusable after ` +
+      `migrations: ${missing.join('; ')}. Refusing to continue: without these tables, ` +
+      `authentication and every money flow are broken. Fix the migration (see the per-statement ` +
+      `'[MigrationService] stmt failed' logs above) and redeploy.`
+    );
+    err.fatal = true;
+    throw err;
+  }
+  console.log(`[MigrationService] Critical-table verification passed: ${CRITICAL_TABLES.join(', ')}.`);
 }
 
 /**

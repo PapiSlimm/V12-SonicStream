@@ -1,5 +1,5 @@
 import express from 'express';
-import { get, all } from '../db.js';
+import { get, all, sqlSince } from '../db.js';
 import { authenticateToken, AuthRequest } from '../domains/identity/auth.js';
 
 const router = express.Router();
@@ -87,18 +87,33 @@ router.get('/admin/analytics', authenticateToken, async (req: AuthRequest, res) 
   }
 
   try {
-    // Mock analytics data
-    const analytics = {
-      real_time_listeners: Math.floor(Math.random() * 5000) + 1000,
-      listener_locations: [
-        { country: 'USA', count: 1200 },
-        { country: 'UK', count: 800 },
-        { country: 'Canada', count: 450 }
-      ],
-      total_listening_hours: 45200,
-      engagement_rate: '84%'
-    };
-    res.json(analytics);
+    // REAL analytics derived from the platform's own tables. These feed an admin
+    // dashboard, so nothing here may be fabricated. The previous version returned
+    // Math.random() listeners and hardcoded locations/hours/engagement. Anything
+    // we do not actually instrument yet (geo, listening-duration) is reported
+    // honestly as null/empty rather than invented.
+    // Active listeners proxy: distinct users with a stream event in the last 5 min.
+    const activeListeners = await get<{ c: number }>(
+      `SELECT COUNT(DISTINCT user_id) AS c FROM stream_logs WHERE created_at > ${sqlSince('5 minutes')}`
+    ).catch(() => null);
+    const streams24h = await get<{ c: number }>(
+      `SELECT COUNT(*) AS c FROM stream_logs WHERE created_at > ${sqlSince('1 day')}`
+    ).catch(() => null);
+    const totalStreams = await get<{ c: number }>('SELECT COUNT(*) AS c FROM stream_logs').catch(() => null);
+    const liveTracks = await get<{ c: number }>("SELECT COUNT(*) AS c FROM tracks WHERE status = 'live'").catch(() => null);
+
+    res.json({
+      real_time_listeners: activeListeners?.c ?? 0,
+      streams_last_24h: streams24h?.c ?? 0,
+      total_streams: totalStreams?.c ?? 0,
+      live_tracks: liveTracks?.c ?? 0,
+      // Not yet instrumented (no geo capture, no listening-duration capture).
+      // Reported as unavailable instead of fabricated.
+      listener_locations: [],
+      total_listening_hours: null,
+      engagement_rate: null,
+      note: 'Geo and listening-duration analytics are not yet instrumented; those fields stay null until capture is added.',
+    });
   } catch {
     res.status(500).json({ error: 'Failed to fetch analytics' });
   }

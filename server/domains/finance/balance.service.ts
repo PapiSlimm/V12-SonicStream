@@ -1,4 +1,4 @@
-import { get } from '../../db.js';
+import { get, sqlAgeDays } from '../../db.js';
 import { LedgerService } from './ledger.service.js';
 import { LedgerTransactionType } from '../../types.js';
 
@@ -12,7 +12,7 @@ export const safeBalanceUpdate = async (userId: string, amount: number, source =
     // Check content proof for unpaid (unless Pro)
     if (!user?.isPro) {
       const contentProof = await get<{ days: number }>(`
-        SELECT (julianday('now') - julianday(MIN(created_at))) as days 
+        SELECT ${sqlAgeDays('MIN(created_at)')} as days 
         FROM tracks 
         WHERE user_id = ? AND moderation_status = 'approved'
       `, [userId]);
