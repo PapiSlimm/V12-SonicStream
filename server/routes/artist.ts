@@ -1,5 +1,6 @@
 import { Router } from 'express';
-import { all, get, run } from '../db.js';
+import { all, get, run, transaction } from '../db.js';
+import { requireSiteStudio } from '../middleware/siteStudio.js';
 import { authenticateToken, AuthRequest, requireArtist } from '../domains/identity/auth.js';
 import { ArtistAnalytics, RoyaltyStatement } from '../types.js';
 import { notifyAdmins } from '../domains/social/notification.service.js';
@@ -226,41 +227,40 @@ router.post('/follow/:artistId', authenticateToken, async (req: AuthRequest, res
   }
 });
 
-router.post('/site-builder', authenticateToken, requireArtist, async (req: AuthRequest, res) => {
-  const { subdomain, theme, layout, components } = req.body;
-  
-  const artist = await get<any>('SELECT id FROM artists WHERE user_id = ?', [req.user?.id]);
-  if (!artist) throw new AppError('Artist profile not found', 404);
-  
-  // Check if subdomain is taken
-  const existing = await get<any>('SELECT id FROM artist_sites WHERE subdomain = ? AND artist_id != ?', [subdomain, artist.id]);
-  if (existing) throw new AppError('Subdomain already taken', 400);
-  
-  const site = await get<any>('SELECT id FROM artist_sites WHERE artist_id = ?', [artist.id]);
-  
-  if (site) {
-    await run(`
-      UPDATE artist_sites 
-      SET subdomain = ?, theme = ?, layout = ?, components = ?
-      WHERE artist_id = ?
-    `, [subdomain, theme, JSON.stringify(layout), JSON.stringify(components), artist.id]);
-  } else {
-    await run(`
-      INSERT INTO artist_sites (artist_id, subdomain, theme, layout, components)
-      VALUES (?, ?, ?, ?, ?)
-    `, [artist.id, subdomain, theme, JSON.stringify(layout), JSON.stringify(components)]);
-  }
-  
+// Legacy artist storefront API remains available, but cannot write Studio
+// drafts, rewrite another owner's slug, or bypass the Studio paid gate.
+router.post('/site-builder', authenticateToken, requireArtist, requireSiteStudio, async (req: AuthRequest, res) => {
+  const { subdomain, theme, layout, components } = req.body || {};
+  const clean = typeof subdomain === 'string' ? subdomain.toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0,60) : '';
+  if (!clean || (theme != null && (typeof theme !== 'string' || theme.length > 80))) throw new AppError('Invalid site settings', 400);
+  const layoutJson = JSON.stringify(layout ?? {});
+  const componentJson = JSON.stringify(components ?? []);
+  if (layoutJson.length + componentJson.length > 900000) throw new AppError('Layout too large', 413);
+  const owner = req.user!.id;
+  await transaction(async tx => {
+    const artist = await tx.get('SELECT id FROM artists WHERE user_id = ?', [owner]);
+    if (!artist) throw new AppError('Artist profile not found', 404);
+    // Serialize legacy creation for the same actor.
+    await tx.run('UPDATE artists SET user_id = user_id WHERE id = ? AND user_id = ?', [artist.id, owner]);
+    const site = await tx.get('SELECT id FROM artist_sites WHERE owner_user_id = ? AND (layout IS NULL OR layout <> ?) ORDER BY id LIMIT 1', [owner, 'studio']);
+    const existing = await tx.get('SELECT id FROM artist_sites WHERE subdomain = ?', [clean]);
+    if (existing && String(existing.id) !== String(site?.id)) throw new AppError('Subdomain already taken', 409);
+    if (site) {
+      await tx.run('UPDATE artist_sites SET subdomain = ?, theme = ?, layout = ?, components = ? WHERE id = ? AND owner_user_id = ?', [clean, theme ?? null, layoutJson, componentJson, site.id, owner]);
+    } else {
+      await tx.run('INSERT INTO artist_sites (artist_id, owner_user_id, subdomain, theme, layout, components) VALUES (?, ?, ?, ?, ?, ?)', [artist.id, owner, clean, theme ?? null, layoutJson, componentJson]);
+    }
+  }, true);
   res.json({ success: true });
 });
 
 router.get('/site/:subdomain', async (req, res) => {
-  const { subdomain } = req.params;
-  const site = await get<any>('SELECT * FROM artist_sites WHERE subdomain = ?', [subdomain]);
+  const site = await get<any>("SELECT * FROM artist_sites WHERE subdomain = ? AND (layout IS NULL OR layout <> 'studio') AND owner_user_id IS NOT NULL", [req.params.subdomain]);
   if (!site) throw new AppError('Site not found', 404);
-  
-  const artist = await get<any>('SELECT * FROM artists WHERE id = ?', [site.artistId]);
-  res.json({ site, artist });
+  const artist = await get<any>('SELECT * FROM artists WHERE id = ? AND user_id = ?', [site.artistId, site.ownerUserId]);
+  // Never expose the new owner identity column through the legacy public API.
+  const { ownerUserId: _owner, ...publicSite } = site;
+  res.json({ site: publicSite, artist });
 });
 
 router.get('/vfx-projects', authenticateToken, requireArtist, async (req: AuthRequest, res) => {

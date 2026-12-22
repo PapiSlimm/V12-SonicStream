@@ -15,19 +15,20 @@ export default function Pricing() {
     
     try {
       const token = await getIdToken();
-      const response = await fetch('/api/payments/create-checkout-session', {
+      const response = await fetch(priceId === 'price_xxx_free' ? '/api/billing/select-free' : '/api/billing/checkout', {
         method: 'POST',
         headers: { 
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${token}`
         },
         body: JSON.stringify({ 
-          priceId, 
-          userId: user.id
+          tier: 'pro', cycle: 'month'
         }),
       });
       
-      const { url } = await response.json();
+      const { url, success, error } = await response.json();
+      if (!response.ok) throw new Error(error || 'Checkout failed');
+      if (success && priceId === 'price_xxx_free') { window.location.href = '/dashboard'; return; }
       if (url) {
         window.location.href = url;
       }
@@ -48,7 +49,7 @@ export default function Pricing() {
     },
     { 
       name: "Pro", 
-      price: "$29/mo", 
+      price: "$99/mo", 
       priceId: "price_xxx_pro",
       features: ["Unlimited uploads", "HLS streaming", "Merch", "Bookings"],
       cta: "Upgrade now",

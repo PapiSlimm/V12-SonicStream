@@ -78,19 +78,13 @@ router.post('/upgrade', authenticateToken, async (req: AuthRequest, res) => {
     throw new AppError('Invalid tier', 400);
   }
 
-  const isProNum = (tier !== 'free') ? 1 : 0;
-  const status = 'active';
-  const expiresAt = new Date();
-  expiresAt.setDate(expiresAt.getDate() + 30);
-  const expiresAtStr = expiresAt.toISOString();
-
-  await run(
-    `UPDATE users 
-     SET subscription_tier = ?, is_pro = ?, subscription_status = ?, subscription_expires_at = ?, subscription_cancel_at = NULL 
-     WHERE id = ?`,
-    [tier, isProNum, status, expiresAtStr, req.user?.id]
-  );
-  res.json({ success: true, tier, subscription_status: status, subscription_expires_at: expiresAtStr });
+  // Paid tiers can only be granted by verified billing events. Never allow
+  // a self-service demo route to unlock Studio (or other paid features).
+  if (tier !== 'free') return res.status(402).json({ error: 'Paid plans require verified checkout', upgrade_url: '/pricing' });
+  const current = await get<any>('SELECT stripe_subscription_id FROM users WHERE id = ?', [req.user?.id]);
+  if (current?.stripeSubscriptionId) return res.status(409).json({ error: 'Manage your existing subscription in the billing portal' });
+  await run("UPDATE users SET subscription_tier = 'free', is_pro = 0, subscription_status = 'active' WHERE id = ?", [req.user?.id]);
+  res.json({ success: true, tier: 'free' });
 });
 
 router.post('/update-payout-threshold', authenticateToken, async (req: AuthRequest, res) => {

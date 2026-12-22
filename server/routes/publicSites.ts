@@ -1,65 +1,69 @@
-/**
- * Public site renderer — /sites/:subdomain (2026-09-22). NO auth: this is the
- * live web output of the Site Builder. Serves the pre-compiled, sanitized
- * documents the publish step produced (never compiles raw user JSON on this
- * path), the per-site sitemap.xml, and the native form handler.
- */
+/** Published-only renderer and native forms for SonicStream Site Studio. */
 import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import { all, get, run } from '../db.js';
-import { renderSitemap } from '../services/SiteCompiler.js';
+import { renderSitemap, sanitizeText } from '../services/SiteCompiler.js';
 
 const router = Router();
-
+const slugPattern = /^[a-z0-9-]{1,60}$/;
+const formPattern = /^[a-zA-Z0-9_-]{1,48}$/;
+const formLimiter = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: 'draft-7', legacyHeaders: false });
+router.use((_req, res, next) => {
+  // Public creator HTML shares the platform origin; prohibit scripts, browser
+  // storage access, plugins and embedding the authenticated app.
+  res.setHeader('Content-Security-Policy', "sandbox allow-forms allow-popups allow-top-navigation-by-user-activation; default-src 'none'; style-src 'unsafe-inline'; img-src https: http:; media-src https: http:; font-src https:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  next();
+});
 async function liveSite(subdomain: string) {
-  const clean = String(subdomain || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 60);
-  if (!clean) return null;
-  return get<any>('SELECT * FROM artist_sites WHERE subdomain = ?', [clean]);
+  if (!slugPattern.test(subdomain)) return undefined;
+  return get<any>("SELECT id, subdomain FROM artist_sites WHERE subdomain = ? AND published = 1 AND layout = 'studio' AND owner_user_id IS NOT NULL", [subdomain]);
 }
-
 router.get('/:subdomain/sitemap.xml', async (req, res) => {
   const site = await liveSite(req.params.subdomain);
   if (!site) return res.status(404).send('Not found');
-  const pages = await all<{ slug: string }>(
-    'SELECT slug FROM site_pages WHERE site_id = ? AND published = 1', [site.id]) || [];
+  const pages = await all<{ slug: string }>('SELECT slug FROM site_pages WHERE site_id = ? AND published = 1 AND compiled_html IS NOT NULL', [site.id]);
   res.setHeader('Content-Type', 'application/xml');
   res.send(renderSitemap(`${req.protocol}://${req.get('host')}/sites/${site.subdomain}`, pages.map(p => p.slug)));
 });
-
-router.post('/:subdomain/forms/:formId', async (req, res) => {
+router.post('/:subdomain/forms/:formId', formLimiter, async (req, res) => {
   const site = await liveSite(req.params.subdomain);
-  if (!site) return res.status(404).send('Not found');
-  const body = req.body || {};
-  // Honeypot: real visitors never fill _hp; bots do. Accept silently, store nothing.
+  const formId = req.params.formId;
+  if (!site || !formPattern.test(formId)) return res.status(404).send('Not found');
+  const pages = await all<{compiledHtml: string}>('SELECT compiled_html FROM site_pages WHERE site_id = ? AND published = 1 AND compiled_html IS NOT NULL LIMIT 100', [site.id]);
+  // The form must actually exist in the live compiled snapshot; draft edits
+  // cannot activate a form and arbitrary IDs cannot fill the inbox.
+  const formTag = new RegExp(`<form\\b[^>]*\\sdata-form-id="${formId}"[^>]*>`, "i");
+  if (!pages.some(p => formTag.test(p.compiledHtml))) return res.status(404).send('Form not found');
+  const body = req.body;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return res.status(400).send('Invalid submission');
   if (!body._hp) {
-    const data: Record<string, string> = {};
+    const data: Record<string, string> = Object.create(null);
     for (const [k, v] of Object.entries(body)) {
       if (k.startsWith('_')) continue;
-      data[String(k).slice(0, 60)] = String(v).slice(0, 4000);
-      if (Object.keys(data).length >= 30) break;
+      if (!/^[a-zA-Z0-9_-]{1,48}$/.test(k) || typeof v !== 'string' || v.length > 4000 || Object.keys(data).length >= 30) return res.status(400).send('Invalid form fields');
+      data[k] = v;
     }
-    await run('INSERT INTO site_form_submissions (site_id, form_id, data) VALUES (?, ?, ?)',
-      [site.id, String(req.params.formId).slice(0, 48), JSON.stringify(data)]).catch(() => {});
+    await run('INSERT INTO site_form_submissions (site_id, form_id, data) VALUES (?, ?, ?)', [site.id, formId, JSON.stringify(data)]);
   }
-  // Friendly confirmation for native (non-JS) form posts.
+  res.setHeader('Cache-Control', 'no-store');
   res.send(`<!doctype html><html><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><title>Thank you</title></head>
 <body style="margin:0;display:grid;place-items:center;min-height:100vh;font-family:Inter,system-ui,sans-serif;background:#0b0d15;color:#fff">
-<div style="text-align:center"><h1 style="margin:0 0 8px">Message sent ✓</h1>
-<p style="color:#8b90a5">Thanks — you'll hear back soon.</p>
-<a href="/sites/${site.subdomain}" style="color:#0d9488;font-weight:700">← Back to site</a></div></body></html>`);
+<div style="text-align:center"><h1 style="margin:0 0 8px">Message sent ✓</h1><p style="color:#8b90a5">Thanks — you'll hear back soon.</p><a href="/sites/${sanitizeText(site.subdomain)}" style="color:#0d9488;font-weight:700">← Back to site</a></div></body></html>`);
 });
-
 router.get('/:subdomain/:slug?', async (req, res) => {
   const site = await liveSite(req.params.subdomain);
-  if (!site) return res.status(404).send('Site not found');
-  const slug = String(req.params.slug || 'index').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 60) || 'index';
-  const page = await get<any>(
-    'SELECT compiled_html, published FROM site_pages WHERE site_id = ? AND slug = ?', [site.id, slug]);
-  if (!page || !page.published || !page.compiledHtml) {
-    return res.status(404).send(`<!doctype html><html><body style="margin:0;display:grid;place-items:center;min-height:100vh;font-family:system-ui;background:#0b0d15;color:#fff"><div style="text-align:center"><h1>Coming soon</h1><p style="color:#8b90a5">This page hasn't been published yet.</p></div></body></html>`);
-  }
+  const slug = req.params.slug || 'index';
+  if (!site || !slugPattern.test(slug)) return res.status(404).send('Site not found');
+  const page = await get<any>('SELECT compiled_html FROM site_pages WHERE site_id = ? AND slug = ? AND published = 1', [site.id, slug]);
+  if (!page?.compiledHtml) return res.status(404).send('This page has not been published yet.');
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.setHeader('Cache-Control', 'public, max-age=60');
   res.send(page.compiledHtml);
 });
-
+router.use((err: any, _req: any, res: any, _next: any) => {
+  console.error('[PublishedSite] request failed', err?.code || err?.name || 'unknown');
+  res.status(503).send('Site temporarily unavailable');
+});
 export default router;

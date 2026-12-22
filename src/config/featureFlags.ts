@@ -25,7 +25,7 @@ const FEATURE_FLAGS: Record<FeatureKey, string[]> = {
   PLAYLISTS: ['user', 'pro', 'enterprise', 'admin'],
   ANALYTICS: ['enterprise', 'admin'],
   SMART_FEED: ['user', 'pro', 'enterprise', 'admin'],
-  SITE_BUILDER: ['pro', 'enterprise', 'admin'],
+  SITE_BUILDER: ['visionary', 'pro', 'enterprise', 'admin'],
   AFFILIATE: ['user', 'pro', 'enterprise', 'admin'],
   VIDEO: ['user', 'pro', 'enterprise', 'admin'],
   PLUGINS: ['enterprise', 'admin'],
@@ -42,6 +42,8 @@ export function hasAccess(user: any, feature: FeatureKey): boolean {
   
   if (!user) return false;
   
+  if (feature === 'SITE_BUILDER') return user.userType === 'admin' || user.role === 'admin' || ['visionary', 'pro', 'enterprise'].includes(user.subscriptionTier);
+
   // If user has explicit capabilities list
   if (user.capabilities?.includes(feature)) return true;
   
