@@ -369,7 +369,7 @@ export async function exec(sql: string): Promise<any> {
   return dbInstance.exec(sql);
 }
 
-export async function transaction<T>(callback: (tx: any) => Promise<T>): Promise<T> {
+export async function transaction<T>(callback: (tx: any) => Promise<T>, isolatedSQLite = false): Promise<T> {
   const dbInstance = await ensureDB();
 
   if (isPg) {
@@ -412,23 +412,40 @@ export async function transaction<T>(callback: (tx: any) => Promise<T>): Promise
     }
   }
 
-  // SQLite transaction
+  // Site Studio opts into a private SQLite file connection so unrelated
+  // queries and concurrent transactions cannot join or roll back its writes.
+  let sqliteConnection = dbInstance;
+  if (isolatedSQLite) {
+    const databases = await dbInstance.all('PRAGMA database_list');
+    const filename = databases.find((entry: any) => entry.name === 'main')?.file;
+    if (!filename) throw new Error('Isolated site transactions require a file-backed SQLite database');
+    const driver = (await import('sqlite3')).default;
+    sqliteConnection = await open({ filename, driver: driver.Database, mode: driver.OPEN_READWRITE });
+    try {
+      await sqliteConnection.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 10000;');
+    } catch (error) {
+      await sqliteConnection.close();
+      throw error;
+    }
+  }
+  let began = false;
   try {
-    await dbInstance.exec('BEGIN DEFERRED TRANSACTION');
+    await sqliteConnection.exec(isolatedSQLite ? 'BEGIN IMMEDIATE TRANSACTION' : 'BEGIN DEFERRED TRANSACTION');
+    began = true;
     const tx = {
       exec: async (sql: string) => {
-        return dbInstance.exec(sql);
+        return sqliteConnection.exec(sql);
       },
       get: async <U>(sql: string, params: any[] = []): Promise<U | undefined> => {
-        const r = await dbInstance.get(sql, params);
+        const r = await sqliteConnection.get(sql, params);
         return snakeToCamel(r);
       },
       all: async <U>(sql: string, params: any[] = []): Promise<U[]> => {
-        const r = await dbInstance.all(sql, params);
+        const r = await sqliteConnection.all(sql, params);
         return snakeToCamel(r);
       },
       run: async (sql: string, params: any[] = []) => {
-        const r = await dbInstance.run(sql, params);
+        const r = await sqliteConnection.run(sql, params);
         return {
           lastID: r?.lastID ?? null,
           changes: r?.changes ?? 0
@@ -436,11 +453,13 @@ export async function transaction<T>(callback: (tx: any) => Promise<T>): Promise
       }
     };
     const result = await callback(tx);
-    await dbInstance.exec('COMMIT');
+    await sqliteConnection.exec('COMMIT');
     return result;
   } catch (err) {
-    await dbInstance.exec('ROLLBACK').catch(() => {});
+    if (began) await sqliteConnection.exec('ROLLBACK').catch(() => {});
     throw err;
+  } finally {
+    if (isolatedSQLite) await sqliteConnection.close();
   }
 }
 

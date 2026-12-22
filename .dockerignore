@@ -1,0 +1,14 @@
+.git
+node_modules
+dist
+.env
+.env.*
+!.env.example
+*.db
+**/*.db
+uploads
+storage
+logs
+coverage
+.w1-test-*
+_to_delete

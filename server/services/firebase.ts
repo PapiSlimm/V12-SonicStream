@@ -178,7 +178,7 @@ export async function verifyFirebase(): Promise<boolean> {
 process.on('SIGTERM', async () => {
   if (admin.apps.length > 0) {
     await Promise.all(admin.apps.map(a =>
-      a.delete().catch(e => logger.error('[Firebase] Shutdown error:', e))
+      a?.delete().catch(e => logger.error('[Firebase] Shutdown error:', e))
     ));
   }
 });

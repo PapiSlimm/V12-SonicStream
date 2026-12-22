@@ -48,13 +48,13 @@ export const SiteBuilder: React.FC = () => {
   const [isBuilding, setIsBuilding] = useState(false);
   const [buildProgress, setBuildProgress] = useState(0);
 
-  const isVisionary = user?.subscriptionTier === 'visionary';
+  const isVisionary = ['visionary', 'pro', 'enterprise'].includes(user?.subscriptionTier || '') || user?.userType === 'admin';
 
   const handleSelectTemplate = (templateId: string) => {
     setSelectedTemplate(templateId);
     
     const template = TEMPLATES.find(t => t.id === templateId);
-    if (template?.tier === 'visionary' && !isVisionary) {
+    if (template && !isVisionary) {
       setIsUnlocking(true);
       return;
     }
@@ -79,7 +79,7 @@ export const SiteBuilder: React.FC = () => {
   if (activeStep === 'building') {
     // 2026-09-22: the full Site Studio (canvas, breakpoints, states, 3D, CMS,
     // publish) replaces the old block stacker. BuilderCanvas kept for legacy.
-    return <StudioEditor onExit={() => setActiveStep('template')} />;
+    return <StudioEditor key={user?.id || "anonymous"} accountId={user?.id} onExit={() => setActiveStep('template')} />;
   }
   void BuilderCanvas;
 
@@ -202,7 +202,7 @@ export const SiteBuilder: React.FC = () => {
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-black via-transparent to-transparent opacity-60" />
                   
-                  {template.tier === 'visionary' && !isVisionary && (
+                  {!isVisionary && (
                     <div className="absolute top-6 right-6 px-4 py-2 bg-black/80 backdrop-blur-xl border border-white/10 rounded-xl flex items-center gap-2 text-[10px] font-black uppercase tracking-widest text-emerald-400">
                       <Unlock size={12} />
                       Visionary Only
@@ -228,12 +228,12 @@ export const SiteBuilder: React.FC = () => {
                     onClick={() => handleSelectTemplate(template.id)}
                     className={cn(
                       "w-full py-5 rounded-2xl text-[12px] font-black uppercase tracking-widest transition-all flex items-center justify-center gap-3",
-                      template.tier === 'visionary' && !isVisionary
+                      !isVisionary
                         ? "bg-zinc-800 text-zinc-500 border-2 border-white/5 hover:bg-zinc-700 hover:text-white"
                         : "bg-zinc-700 text-white hover:bg-zinc-600 shadow-xl shadow-black/20"
                     )}
                   >
-                    {template.tier === 'visionary' && !isVisionary ? 'Unlock Template' : 'Start Building'}
+                    {!isVisionary ? 'Unlock Template' : 'Start Building'}
                     <ArrowRight size={16} />
                   </button>
                 </div>
@@ -281,7 +281,7 @@ export const SiteBuilder: React.FC = () => {
                 >
                   Maybe Later
                 </button>
-                <button className="py-6 bg-zinc-700 text-white rounded-3xl text-[12px] font-black uppercase tracking-widest hover:bg-zinc-600 shadow-2xl shadow-black/30 transition-all flex items-center justify-center gap-3">
+                <button onClick={() => { window.location.href = '/pricing'; }} className="py-6 bg-zinc-700 text-white rounded-3xl text-[12px] font-black uppercase tracking-widest hover:bg-zinc-600 shadow-2xl shadow-black/30 transition-all flex items-center justify-center gap-3">
                   Upgrade Now
                   <ArrowRight size={18} />
                 </button>

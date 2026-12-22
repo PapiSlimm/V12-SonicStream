@@ -60,6 +60,8 @@ export interface SiteNode {
   canvasY?: number;
   /** Container free-layout flag: children carry canvas coords. */
   freeLayout?: boolean;
+  /** Editor-only page-scoped linked component group. */
+  componentId?: string;
   /** CMS repeat: render children once per item of this collection slug. */
   repeat?: string;
   children?: SiteNode[];
@@ -88,7 +90,9 @@ const ALLOWED_STYLES = new Set([
   'padding', 'paddingTop', 'paddingBottom', 'paddingLeft', 'paddingRight',
   'margin', 'marginTop', 'marginBottom', 'marginLeft', 'marginRight',
   'width', 'height', 'minHeight', 'maxWidth', 'position', 'top', 'left', 'zIndex',
-  'gridTemplateColumns', 'overflow',
+  'gridTemplateColumns', 'gridTemplateRows', 'gridColumn', 'gridRow', 'rowGap', 'columnGap',
+  'alignSelf', 'justifyItems', 'justifySelf', 'flexGrow', 'flexShrink', 'flexBasis', 'minWidth', 'overflow',
+  '--ss-accent', '--ss-surface', '--ss-text', '--ss-space', '--ss-radius',
   // typography
   'fontSize', 'fontWeight', 'fontFamily', 'lineHeight', 'letterSpacing',
   'textAlign', 'textTransform', 'textDecoration',
@@ -102,32 +106,123 @@ const ALLOWED_STYLES = new Set([
   'transition', 'willChange',
 ]);
 
+// Fixed, typed page tokens: no arbitrary custom properties or URL-bearing values.
+function validToken(key: string, value: unknown): boolean {
+  if (typeof value !== 'string') return false;
+  if (['--ss-accent', '--ss-surface', '--ss-text'].includes(key)) return /^#[0-9a-f]{6}$/i.test(value);
+  if (['--ss-space', '--ss-radius'].includes(key)) return /^(?:0|[1-9][0-9]?|1[0-9]{2}|200)px$/.test(value);
+  return false;
+}
+
 const BP_TABLET = 1024;
 const BP_MOBILE = 640;
 
 /* ── sanitization ─────────────────────────────────────────────────────── */
 
+/** Escape both text and attribute contexts, including existing entities. */
 export function sanitizeText(value: unknown): string {
-  const s = String(value ?? '');
-  return s
-    .replace(/[<>]/g, (c) => (c === '<' ? '&lt;' : '&gt;'))
-    .replace(/(javascript:|vbscript:|data:text\/html|expression\s*\(|on\w+\s*=)/gi, 'blocked_');
+  return String(value ?? '').replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  })[c]!);
+}
+
+export function safeStyle(value: unknown): boolean {
+  if (typeof value === 'number') return Number.isFinite(value);
+  if (typeof value !== 'string' || value.length > 400) return false;
+  // No declaration injection, escapes, comments, at-rules or HTML delimiters.
+  if (Array.from(value).some(c => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127) || /[;{}<>\\@]/.test(value) || /\/\*|expression\s*\(|javascript:|vbscript:|data:/i.test(value)) return false;
+  // The editor supports image URLs; require ordinary HTTP(S) or root-relative paths.
+  const withoutUrls = value.replace(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*))\s*\)/gi, (_m, a, b, c) =>
+    isSafeUrl(String(a ?? b ?? c).trim(), false) ? '' : 'UNSAFE_URL(');
+  return !/url\s*\(/i.test(withoutUrls) && !/UNSAFE_URL/.test(withoutUrls);
 }
 
 export function sanitizeStyleValue(value: unknown): string {
-  const s = String(value ?? '');
-  return s
-    .replace(/[<>{}]/g, '')
-    .replace(/(javascript:|expression\s*\(|@import|url\s*\(\s*['"]?\s*(javascript|data:text))/gi, 'blocked_')
-    .slice(0, 400);
+  return safeStyle(value) ? String(value) : '';
+}
+
+function isSafeUrl(s: string, allowLinks = true): boolean {
+  if (Array.from(s).some(c => c.charCodeAt(0) <= 32 || c.charCodeAt(0) === 127) || /[\\<>"']/.test(s) || s.length > 2000) return false;
+  if (s.startsWith('/') && !s.startsWith('//')) return true;
+  if (allowLinks && (s.startsWith('#') || /^(mailto:|tel:)/i.test(s))) return true;
+  try {
+    const url = new URL(s);
+    return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password;
+  } catch { return false; }
 }
 
 export function sanitizeUrl(value: unknown): string {
   const s = String(value ?? '').trim();
-  if (/^(https?:\/\/|mailto:|tel:|\/|#)/i.test(s) && !/javascript:/i.test(s)) {
-    return s.replace(/"/g, '%22').slice(0, 2000);
+  return isSafeUrl(s) ? sanitizeText(s) : '#';
+}
+
+const STYLE_LAYERS = new Set(['base', 'tablet', 'mobile', 'hover', 'pressed']);
+const CONTAINERS = new Set(['page', 'section', 'div', 'nav', 'form', 'list', 'listitem']);
+const PROPS = new Set(['text','src','href','alt','level','formId','placeholder','name','poster']);
+const identifier = /^[a-zA-Z0-9_-]{1,48}$/;
+const record = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value) &&
+  (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
+
+/** Strict bounded schema for every save, preview, restore and publish. */
+export function validatePage(value: unknown): string[] {
+  const errors: string[] = [];
+  const fail = (message: string) => { if (errors.length === 0) errors.push(message); };
+  if (!record(value) || !record(value.tree)) return ['Layout must contain a root tree'];
+  if (Object.keys(value).some(k => !['tree','title','metaDescription','ogImage'].includes(k))) return ['Unknown page property'];
+  for (const k of ['title','metaDescription','ogImage']) {
+    const v = value[k];
+    if (v !== undefined && (typeof v !== 'string' || v.length > (k === 'title' ? 200 : 2000))) return ['Invalid page metadata'];
   }
-  return '#';
+  if (!['page','section'].includes(String(value.tree.type)) || value.tree.id !== 'root') return ['Invalid root node'];
+  const seen = new Set<string>();
+  const forms = new Set<string>();
+  let count = 0;
+  function visit(node: unknown, depth: number, inForm: boolean): void {
+    if (errors.length) return;
+    if (++count > 1000 || depth > 40) return fail('Layout exceeds node or nesting limit');
+    if (!record(node)) return fail('Invalid node');
+    if (Object.keys(node).some(k => !['id','type','props','styles','canvasX','canvasY','freeLayout','repeat','children','componentId'].includes(k))) return fail('Unknown node property');
+    if (typeof node.id !== 'string' || !identifier.test(node.id) || seen.has(node.id)) return fail('Invalid or duplicate node ID');
+    seen.add(node.id);
+    if (typeof node.type !== 'string' || !ALLOWED_TAGS.has(node.type) || (node.type === 'page' && depth !== 0)) return fail('Unsupported node type');
+    if (node.componentId !== undefined && (depth === 0 || typeof node.componentId !== 'string' || !identifier.test(node.componentId))) return fail('Invalid component group');
+    if (node.freeLayout !== undefined && typeof node.freeLayout !== 'boolean') return fail('Invalid free layout');
+    for (const k of ['canvasX','canvasY']) {
+      const v = node[k]; if (v !== undefined && (typeof v !== 'number' || !Number.isFinite(v) || Math.abs(v) > 100000)) return fail('Invalid canvas coordinates');
+    }
+    if (node.repeat !== undefined && (typeof node.repeat !== 'string' || (node.repeat !== '' && !identifier.test(node.repeat)) || !['page','section','div','nav','list','listitem'].includes(node.type))) return fail('Invalid CMS repeat');
+    if (node.props !== undefined) {
+      if (!record(node.props)) return fail('Invalid props');
+      for (const [k,v] of Object.entries(node.props)) {
+        if (!PROPS.has(k)) return fail('Unknown node property');
+        if (k === 'level') {
+          if (typeof v !== 'number' || !Number.isInteger(v) || v < 1 || v > 3) return fail('Invalid heading level');
+        } else if (typeof v !== 'string' || v.length > (k === 'text' ? 20000 : 2000)) return fail('Invalid node property value');
+        else if ((k === 'formId' || k === 'name') && v && !identifier.test(v)) return fail('Invalid form identifier');
+        else if (['href','src','poster'].includes(k) && v && !v.includes('{{') && !isSafeUrl(v.trim())) return fail('Unsafe URL');
+      }
+    }
+    if (node.type === 'form') {
+      const id = String((node.props as Record<string, unknown> | undefined)?.formId || node.id);
+      if (inForm || forms.has(id)) return fail('Nested or duplicate form');
+      forms.add(id);
+    }
+    if (node.styles !== undefined) {
+      if (!record(node.styles)) return fail('Invalid styles');
+      for (const [layer, map] of Object.entries(node.styles)) {
+        if (!STYLE_LAYERS.has(layer) || !record(map)) return fail('Invalid style layer');
+        for (const [k,v] of Object.entries(map)) if (!ALLOWED_STYLES.has(k) || !safeStyle(v) || (k.startsWith('--') && (depth !== 0 || layer !== 'base' || !validToken(k, v)))) return fail('Unsupported or unsafe style');
+      }
+    }
+    if (node.children !== undefined) {
+      if (!Array.isArray(node.children) || (node.children.length > 0 && !CONTAINERS.has(node.type))) return fail('Invalid children');
+      for (const child of node.children) { visit(child, depth+1, inForm || node.type === 'form'); if (errors.length) break; }
+    }
+  }
+  visit(value.tree, 0, false);
+  if (!errors.length && JSON.stringify(value).length > 900000) fail('Layout too large');
+  return errors;
 }
 
 const kebab = (k: string) => k.replace(/[A-Z]/g, (m) => '-' + m.toLowerCase());
@@ -137,11 +232,11 @@ const cleanId = (id: string) => String(id).replace(/[^a-zA-Z0-9_-]/g, '').slice(
 
 function interpolate(raw: string, scope: Record<string, string | number> | null, collections: CollectionsData): string {
   return String(raw).replace(/\{\{\s*([a-zA-Z0-9_-]+)\.([a-zA-Z0-9_-]+)(?:\[(\d+)\])?\s*\}\}/g, (_m, slug, field, idx) => {
-    if (scope && slug === 'item') return String(scope[field] ?? '');
-    const items = collections[slug];
+    if (scope && slug === 'item') return String(Object.hasOwn(scope, field) ? scope[field] ?? '' : '');
+    const items = Object.hasOwn(collections, slug) ? collections[slug] : undefined;
     if (!items || !items.length) return '';
     const item = items[Math.min(Number(idx || 0), items.length - 1)];
-    return String(item?.[field] ?? '');
+    return String(item && Object.hasOwn(item, field) ? item[field] ?? '' : '');
   });
 }
 
@@ -197,11 +292,17 @@ export interface CompileResult {
 
 export function compilePage(page: SitePageInput, collections: CollectionsData = {}, opts: { formAction?: (formId: string) => string } = {}): CompileResult {
   const cssRules: string[] = [];
-  const errors: string[] = [];
+  const errors = validatePage(page);
+  if (errors.length) return { html: '', css: '', errors, uses3d: false };
+  let renderedNodes = 0;
+  let renderedChars = 0;
+  const emittedCss = new Set<string>();
   let uses3d = false;
 
   const emitNodeCss = (node: SiteNode) => {
     const cls = `ss-${cleanId(node.id)}`;
+    if (emittedCss.has(cls)) return cls;
+    emittedCss.add(cls);
     const s = node.styles || {};
     const base = styleBlock(s.base);
     const anyTransform = /transform|perspective/.test(base + styleBlock(s.hover) + styleBlock(s.pressed));
@@ -219,16 +320,17 @@ export function compilePage(page: SitePageInput, collections: CollectionsData = 
     return cls;
   };
 
-  const renderNode = (node: SiteNode, scope: Record<string, string | number> | null, depth: number): string => {
+  const renderNode = (node: SiteNode, scope: Record<string, string | number> | null, depth: number, inForm = false): string => {
+    if (++renderedNodes > 5000) throw new Error('CMS expansion exceeds 5000 nodes');
     if (depth > 40) { errors.push('Max nesting depth exceeded'); return ''; }
     if (!ALLOWED_TAGS.has(node.type)) { errors.push(`Unauthorized node type: ${sanitizeText(node.type)}`); return ''; }
 
     // CMS repeat: children render once per collection item.
-    if (node.repeat && collections[node.repeat]?.length) {
+    if (node.repeat) {
       const cls = emitNodeCss(node);
-      const inner = collections[node.repeat]
+      const inner = (Object.hasOwn(collections, node.repeat) ? collections[node.repeat] : [])
         .slice(0, 200)
-        .map((item) => (node.children || []).map((c) => renderNode(c, item, depth + 1)).join(''))
+        .map((item) => (node.children || []).map((c) => renderNode(c, item, depth + 1, inForm || node.type === 'form')).join(''))
         .join('');
       return `<div class="${cls}" data-repeat="${sanitizeText(node.repeat)}">${inner}</div>`;
     }
@@ -237,9 +339,14 @@ export function compilePage(page: SitePageInput, collections: CollectionsData = 
     const p = node.props || {};
     const kids = () => {
       const children = node.freeLayout ? orderFreeChildren(node.children || []) : (node.children || []);
-      return children.map((c) => renderNode(c, scope, depth + 1)).join('');
+      return children.map((c) => renderNode(c, scope, depth + 1, inForm || node.type === 'form')).join('');
     };
-    const txt = () => sanitizeText(interpolate(p.text ?? '', scope, collections));
+    const txt = () => {
+      const text = sanitizeText(interpolate(p.text ?? '', scope, collections));
+      renderedChars += text.length;
+      if (renderedChars > 2_000_000) throw new Error('Compiled text exceeds limit');
+      return text;
+    };
     const url = (raw: unknown) => sanitizeUrl(interpolate(String(raw ?? ''), scope, collections));
 
     switch (node.type) {
@@ -256,7 +363,7 @@ export function compilePage(page: SitePageInput, collections: CollectionsData = 
       case 'text':    return `<p class="${cls}">${txt()}</p>`;
       case 'button':  return p.href
         ? `<a class="${cls}" href="${url(p.href)}" role="button">${txt()}</a>`
-        : `<button class="${cls}" type="${p.formId ? 'submit' : 'button'}">${txt()}</button>`;
+        : `<button class="${cls}" type="${inForm ? 'submit' : 'button'}">${txt()}</button>`;
       case 'link':    return `<a class="${cls}" href="${url(p.href)}">${txt()}</a>`;
       case 'image':   return `<img class="${cls}" src="${url(p.src)}" alt="${sanitizeText(interpolate(p.alt ?? '', scope, collections))}" loading="lazy"/>`;
       case 'video':   return `<video class="${cls}" src="${url(p.src)}" ${p.poster ? `poster="${url(p.poster)}"` : ''} controls playsinline></video>`;
@@ -281,13 +388,16 @@ export function compilePage(page: SitePageInput, collections: CollectionsData = 
     }
   };
 
-  const body = renderNode(page.tree, null, 0);
+  let body: string;
+  try { body = renderNode(page.tree, null, 0); }
+  catch (err) { return { html: '', css: '', errors: [err instanceof Error ? err.message : 'Compilation failed'], uses3d: false }; }
   const rootPerspective = uses3d
     ? `.ss-site-root{perspective:1200px;perspective-origin:50% 50%;transform-style:preserve-3d}`
     : '';
   const reset = `*,*::before,*::after{box-sizing:border-box}body{margin:0;font-family:Inter,system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased}img,video{max-width:100%;display:block}a{text-decoration:none;color:inherit}button{font:inherit;cursor:pointer;border:none;background:none}input,textarea{font:inherit}`;
   const css = [reset, rootPerspective, ...cssRules].filter(Boolean).join('\n');
 
+  if (body.length + css.length > 2_000_000) return { html: '', css: '', errors: ['Compiled document exceeds limit'], uses3d: false };
   return { html: `<div class="ss-site-root">${body}</div>`, css, errors, uses3d };
 }
 

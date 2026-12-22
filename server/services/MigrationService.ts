@@ -1,4 +1,5 @@
 import { exec, getDB, isMySQL, isPostgres } from '../db.js';
+import { migrateSiteStudio } from './SiteStudioMigration.js';
 
 export async function runMigrations(): Promise<void> {
   console.log('[MigrationService] Starting database schema migrations...');
@@ -1643,6 +1644,11 @@ export async function runMigrations(): Promise<void> {
   await execEach(`CREATE INDEX IF NOT EXISTS idx_ecosystem_links_user ON ecosystem_links(user_id)`).catch((e:any) => console.error("[MigrationService] block #64b failed:", e?.message));
   await execEach(`CREATE TABLE IF NOT EXISTS ecosystem_inbox (
       id TEXT PRIMARY KEY, source TEXT NOT NULL, event_type TEXT NOT NULL, payload_json TEXT NOT NULL, received_at TEXT NOT NULL)`).catch((e:any) => console.error("[MigrationService] block #64c failed:", e?.message));
+
+  // Site Studio (Site Builder) schema — creates its tables and fails the
+  // migration if ownership or uniqueness cannot be certified (W1).
+  await migrateSiteStudio();
+  console.log('[MigrationService] Block #56 (Site Builder studio + W1) applied.');
 
   // Optional, gated money-precision migration (see function below). Runs ONLY
   // when MIGRATE_MONEY_NUMERIC=1, so it never rewrites populated tables

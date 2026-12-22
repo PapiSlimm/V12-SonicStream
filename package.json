@@ -24,6 +24,7 @@
     "seed": "tsx scripts/seed.ts",
     "setup": "bash scripts/setup.sh",
     "test": "vitest",
+    "test:site-studio": "node --test scripts/test-site-studio.mjs",
     "test:watch": "vitest --watch",
     "test:coverage": "vitest --coverage",
     "lint": "eslint . --ext .ts,.tsx",

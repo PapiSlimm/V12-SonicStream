@@ -69,6 +69,49 @@ jobs:
           path: dist/
           retention-days: 1
 
+  # Site Studio real-SQL regression suite (Node built-in SQLite + a disposable Postgres service).
+  site-studio-w1:
+    name: Site Studio W4 Regression
+    runs-on: ubuntu-latest
+    services:
+      studio-postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: studio_test
+          POSTGRES_PASSWORD: studio_test
+          POSTGRES_DB: studio_test
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U studio_test -d studio_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run test:site-studio
+      - name: PostgreSQL Site Studio transaction regression
+        env:
+          SONIC_STUDIO_PG_TEST: '1'
+        run: node scripts/test-site-studio-postgres.mjs
+      - name: Strict Studio editor and recovery typecheck
+        run: npx --no-install tsc --noEmit --strict --skipLibCheck --target ES2022 --module ESNext --moduleResolution Bundler --jsx react-jsx --esModuleInterop --types node,vite/client src/features/site-builder/studio/StudioEditor.tsx src/features/site-builder/studio/studioCore.ts src/features/site-builder/studio/draftRecovery.ts
+      - name: Strict Studio backend typecheck
+        run: npx --no-install tsc --noEmit --strict --skipLibCheck --target ES2022 --module NodeNext --moduleResolution NodeNext --types node server/routes/sitebuilder.ts server/routes/publicSites.ts server/services/SiteStudioMigration.ts server/middleware/siteStudio.ts
+      - name: Install Chromium for the responsive smoke test
+        uses: browser-actions/setup-chrome@v1
+      - name: Chromium responsive compiler smoke test
+        run: |
+          CHROMIUM="$(command -v google-chrome || command -v chromium || command -v chrome)"
+          test -n "$CHROMIUM"
+          export CHROMIUM
+          node --experimental-strip-types scripts/test-site-studio-browser.mjs
+
   # ── Deploy to Render ──────────────────────────────────────────────────────────
   # The app is hosted on Render. This job triggers a Render deploy via a Deploy Hook
   # and runs ONLY after build-and-test (lint + blocking typecheck + build + tests)
@@ -84,7 +127,7 @@ jobs:
   #      path. If Auto-Deploy stays on, Render ALSO deploys on push, independent of CI.
   deploy:
     name: Deploy to Render
-    needs: build-and-test
+    needs: [build-and-test, site-studio-w1]
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
     runs-on: ubuntu-latest
 

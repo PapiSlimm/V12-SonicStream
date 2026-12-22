@@ -37,6 +37,7 @@ export const AIToolsHub = () => {
   const isPaid = isStar || isCreatorTier || isVisionary || isPro || isEnterprise || isAdmin;
 
   const handleUpgrade = async (newTier: string) => {
+    if (newTier !== 'free') { window.location.href = '/pricing'; return; }
     try {
       await api.post<any>('/user/upgrade', { tier: newTier });
       window.location.reload(); // Refresh to update context
