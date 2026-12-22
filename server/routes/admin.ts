@@ -6,6 +6,9 @@ import { notify } from '../domains/social/notification.service.js';
 import { LedgerService } from '../domains/finance/ledger.service.js';
 import { AuditService } from '../services/AuditService.js';
 import { readPolicy } from '../governance/release-gate.js';
+import { addFFmpegJob } from '../jobs.js';
+import { getWritablePath } from '../utils/storage.js';
+import fs from 'fs';
 
 const router = Router();
 
@@ -348,6 +351,72 @@ router.post('/settings', async (req, res) => {
     console.error('Error updating settings:', err);
     res.status(500).json({ error: 'Failed to update system settings' });
   }
+});
+
+// ── Re-transcode tracks whose HLS transcode never completed ────────────────
+// Finds audio tracks whose stream_url was never advanced past the original
+// upload (stream_url NULL or == file_url), meaning the FFmpeg job never produced
+// an HLS ladder — e.g. everything uploaded while the production image was missing
+// ffmpeg. For each, if the ORIGINAL source still exists (an http/R2 URL, or a
+// local file still on disk) it is re-queued; tracks whose source is gone (local
+// ephemeral storage, wiped on redeploy) are reported as needing a re-upload —
+// they cannot be recovered server-side. Admin-only (router.use(authenticateAdmin)).
+router.post('/retranscode-pending', async (req, res) => {
+  const limit = Math.min(Number(req.body?.limit) || 100, 500);
+
+  const candidates = await all<any>(
+    `SELECT id, title, file_url, stream_url FROM tracks
+     WHERE COALESCE(is_video, 0) = 0
+       AND file_url IS NOT NULL AND file_url != ''
+       AND (stream_url IS NULL OR stream_url = file_url)
+     ORDER BY created_at DESC
+     LIMIT ?`,
+    [limit]
+  );
+
+  let enqueued = 0;
+  const unrecoverable: Array<{ id: any; title: string }> = [];
+
+  for (const t of candidates) {
+    const src: string = t.fileUrl || '';
+    const isRemote = src.startsWith('http');
+    let sourceOk = isRemote;
+    let localPath: string | undefined;
+
+    if (!isRemote) {
+      // Resolve the stored (leading-slash) path against the writable root and
+      // confirm the original audio is still on disk.
+      try {
+        localPath = getWritablePath(src.replace(/^\/+/, ''));
+        sourceOk = fs.existsSync(localPath);
+      } catch {
+        sourceOk = false;
+      }
+    }
+
+    if (!sourceOk) {
+      unrecoverable.push({ id: t.id, title: t.title });
+      continue;
+    }
+
+    await addFFmpegJob({
+      trackId: t.id,
+      fileUrl: isRemote ? src : undefined,
+      filePath: isRemote ? undefined : localPath,
+      outputDir: `uploads/streams/${t.id}`,
+    }).catch((e: any) => console.error(`[retranscode] enqueue failed for ${t.id}:`, e?.message));
+    enqueued++;
+  }
+
+  res.json({
+    scanned: candidates.length,
+    enqueued,
+    unrecoverable: unrecoverable.length,
+    unrecoverableTracks: unrecoverable.slice(0, 50),
+    note: unrecoverable.length > 0
+      ? 'Enqueued tracks will transcode to HLS in the background. Tracks in unrecoverableTracks no longer have their source audio on disk (ephemeral storage, wiped on redeploy) and must be re-uploaded.'
+      : 'All matching tracks were re-queued for transcoding.',
+  });
 });
 
 export default router;
