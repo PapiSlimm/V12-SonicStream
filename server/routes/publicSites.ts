@@ -3,6 +3,7 @@ import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { all, get, run } from '../db.js';
 import { renderSitemap, sanitizeText } from '../services/SiteCompiler.js';
+import { createHash } from 'crypto';
 
 const router = Router();
 const slugPattern = /^[a-z0-9-]{1,60}$/;
@@ -25,7 +26,19 @@ router.get('/:subdomain/sitemap.xml', async (req, res) => {
   if (!site) return res.status(404).send('Not found');
   const pages = await all<{ slug: string }>('SELECT slug FROM site_pages WHERE site_id = ? AND published = 1 AND compiled_html IS NOT NULL', [site.id]);
   res.setHeader('Content-Type', 'application/xml');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
   res.send(renderSitemap(`${req.protocol}://${req.get('host')}/sites/${site.subdomain}`, pages.map(p => p.slug)));
+});
+
+// Per published site robots.txt — allow indexing and point crawlers at the sitemap.
+// Declared before the catch-all page route so '/<sub>/robots.txt' resolves here.
+router.get('/:subdomain/robots.txt', async (req, res) => {
+  const site = await liveSite(req.params.subdomain);
+  if (!site) return res.status(404).send('Not found');
+  const base = `${req.protocol}://${req.get('host')}/sites/${site.subdomain}`;
+  res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=3600');
+  res.send(`User-agent: *\nAllow: /\nSitemap: ${base}/sitemap.xml\n`);
 });
 router.post('/:subdomain/forms/:formId', formLimiter, async (req, res) => {
   const site = await liveSite(req.params.subdomain);
@@ -58,8 +71,14 @@ router.get('/:subdomain/:slug?', async (req, res) => {
   if (!site || !slugPattern.test(slug)) return res.status(404).send('Site not found');
   const page = await get<any>('SELECT compiled_html FROM site_pages WHERE site_id = ? AND slug = ? AND published = 1', [site.id, slug]);
   if (!page?.compiledHtml) return res.status(404).send('This page has not been published yet.');
+  // Conditional GET + CDN caching: a strong ETag over the compiled HTML lets the
+  // browser and the CDN edge serve 304s; s-maxage caches at the edge longer than
+  // in the browser, and stale-while-revalidate keeps responses instant on refresh.
+  const etag = '"' + createHash('sha1').update(page.compiledHtml).digest('base64').replace(/=+$/, '') + '"';
+  res.setHeader('ETag', etag);
+  res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=600, stale-while-revalidate=86400');
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
-  res.setHeader('Cache-Control', 'public, max-age=60');
+  if (req.headers['if-none-match'] === etag) { res.status(304).end(); return; }
   res.send(page.compiledHtml);
 });
 router.use((err: any, _req: any, res: any, _next: any) => {
