@@ -42,7 +42,7 @@ const authHeaders = () => ({
 const api = async (path: string, init?: RequestInit) => {
   const res = await fetch(`/api/site-builder${path}`, { headers: authHeaders(), ...init });
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw new Error(data?.error || data?.message || `Request failed (${res.status})`);
+  if (!res.ok) throw Object.assign(new Error(data?.error || data?.message || `Request failed (${res.status})`),{status:res.status});
   if (data === null || typeof data !== 'object') throw new Error('Invalid Studio API response');
   return data;
 };
@@ -184,6 +184,7 @@ export const StudioEditor: React.FC<{ onExit?: () => void; accountId?: string }>
   const [preview, setPreview] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [autosave, setAutosave] = useState(false);
+  const [conflict, setConflict] = useState(false);
   const [localBackup, setLocalBackup] = useState(false);
   const [recovery, setRecovery] = useState<DraftBackup | null>(null);
   const backupRef = useRef<{key: string; raw: string | null} | null>(null);
@@ -212,9 +213,9 @@ export const StudioEditor: React.FC<{ onExit?: () => void; accountId?: string }>
     setSite(s); setPages(pgs); setCollections(cols);
     if (pgs.length) await openPage(pgs[0].id);
   };
-  const openPage = async (id: number) => {
-    if (busy.current || id === pageId) return;
-    if (dirty && !window.confirm(localBackup ? 'Leave the unsaved page? Only the last valid local backup can be recovered.' : 'Discard unsaved changes and switch pages?')) return;
+  const openPage = async (id: number, force = false) => {
+    if (busy.current || opening || (!force && id === pageId)) return;
+    if (dirty && !window.confirm(localBackup ? 'Leave the unsaved page? Only the last valid local backup can be recovered.' : 'Discard unsaved changes and load the saved page?')) return;
     const sequence = ++requestSequence.current;
     setOpening(true);
     try {
@@ -236,6 +237,7 @@ export const StudioEditor: React.FC<{ onExit?: () => void; accountId?: string }>
       setPageId(id);
       setRevision(Number(page.revision));
       setSavedDoc(JSON.stringify(page.layoutTree));
+      setConflict(false);
       reset(page.layoutTree); setSelectedId(null); setPreview(null);
     } catch (e: any) { if (sequence === requestSequence.current) toast.error(e.message); }
     finally { if (sequence === requestSequence.current) setOpening(false); }
@@ -275,12 +277,12 @@ export const StudioEditor: React.FC<{ onExit?: () => void; accountId?: string }>
     edit(() => recovery.doc); setRecovery(null); setLocalBackup(true);
     toast.success('Local draft restored; save to commit it');
   };
-  const exportRecovery = () => {
-    if (!recovery) return;
-    const url = URL.createObjectURL(new Blob([JSON.stringify(recovery.doc,null,2)],{type:'application/json'}));
-    const a = document.createElement('a'); a.href=url; a.download='sonic-studio-recovery.json'; a.click();
+  const exportDraft = (value: PageDoc, name: string) => {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:'application/json'}));
+    const a = document.createElement('a'); a.href=url; a.download=name; a.click();
     window.setTimeout(() => URL.revokeObjectURL(url),1000);
   };
+  const exportRecovery = () => { if(recovery) exportDraft(recovery.doc,'sonic-studio-recovery.json'); };
   const toggleBackup = (checked: boolean) => {
     if (checked && !window.confirm('Store unpublished page content in this browser? Only enable on a trusted device.')) return;
     if (!checked && !recovery) {
@@ -398,7 +400,7 @@ export const StudioEditor: React.FC<{ onExit?: () => void; accountId?: string }>
 
   /* ── save / preview / publish ── */
   const save = async (automatic = false) => {
-    if (pageId == null || busy.current || opening) return;
+    if (pageId == null || busy.current || opening || conflict) return;
     busy.current = true; setSaving(true);
     const snapshot = doc;
     try {
@@ -407,14 +409,14 @@ export const StudioEditor: React.FC<{ onExit?: () => void; accountId?: string }>
       setRevision(r.revision);
       setSavedDoc(JSON.stringify(snapshot));
       if (!automatic) toast.success('Saved — revision kept');
-    } catch (e: any) { if (automatic) setAutosave(false); toast.error(automatic ? 'Autosave paused: ' + e.message : e.message); }
+    } catch (e: any) { if (automatic || e.status===409) setAutosave(false); if(e.status===409) setConflict(true); toast.error(automatic ? 'Autosave paused: ' + e.message : e.message); }
     finally { busy.current = false; setSaving(false); }
   };
   useEffect(() => {
-    if (!autosave || !dirty || saving || opening || recovery || busy.current) return;
+    if (!autosave || !dirty || saving || opening || recovery || conflict || busy.current) return;
     const timer = window.setTimeout(() => { void save(true); }, 1800);
     return () => window.clearTimeout(timer);
-  }, [autosave, dirty, doc, revision, pageId, saving, opening, recovery]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [autosave, dirty, doc, revision, pageId, saving, opening, recovery, conflict]); // eslint-disable-line react-hooks/exhaustive-deps
   const showPreview = async () => {
     if (!pageId || opening || busy.current) return;
     const sequence = requestSequence.current;
@@ -424,7 +426,7 @@ export const StudioEditor: React.FC<{ onExit?: () => void; accountId?: string }>
     } catch (e: any) { toast.error(e.message); }
   };
   const publish = async () => {
-    if (!pageId || !site || busy.current || opening) return;
+    if (!pageId || !site || busy.current || opening || conflict) return;
     busy.current = true; setSaving(true);
     const snapshot = doc;
     try {
@@ -437,8 +439,33 @@ export const StudioEditor: React.FC<{ onExit?: () => void; accountId?: string }>
       setSavedDoc(JSON.stringify(snapshot));
       toast.success(`Live at ${window.location.origin}${r.liveUrl}`);
       try { setPages(await api(`/sites/${site.id}/pages`)); } catch { toast.error('Published; could not refresh page list'); }
-    } catch (e: any) { toast.error(e.message); }
+    } catch (e: any) { if(e.status===409){setConflict(true);setAutosave(false);} toast.error(e.message); }
     finally { busy.current = false; setSaving(false); }
+  };
+
+  const applyDesign = async (mode: 'tokens'|'component-copy'|'component-sync', sourceNodeId?: string) => {
+    if(!site || !pageId || dirty || recovery || conflict || busy.current || opening) { toast.error('Save the source page and resolve local recovery first'); return; }
+    busy.current=true; setSaving(true);
+    try {
+      const fresh=await api(`/sites/${site.id}/pages`);
+      if(!Array.isArray(fresh) || !fresh.some((p:any)=>p.id===pageId && Number(p.revision)===revision)) throw new Error('Source page changed; reopen it first');
+      const other=fresh.filter((p:any)=>p.id!==pageId);
+      if(!other.length) throw new Error('Create another page first');
+      let targetPageId: number | undefined;
+      if(mode==='component-copy'){
+        const answer=window.prompt('Copy linked component to page ID:\n'+other.map((p:any)=>`${p.id}: ${p.slug}`).join('\n'));
+        if(answer===null) return;
+        targetPageId=Number(answer.trim());
+        if(!other.some((p:any)=>p.id===targetPageId)) throw new Error('Invalid target page');
+      }
+      const detail=mode==='tokens'?'Copy active source tokens to every other page? Matching tokens will be replaced.':mode==='component-copy'?'Append a linked copy to the target page?':'Replace matching linked instances on every other page?';
+      if(!window.confirm(detail+' Draft changes only; no publication. Other open editors must reload before saving.')) return;
+      const r=await api(`/sites/${site.id}/design-sync`,{method:'POST',body:JSON.stringify({mode,sourcePageId:pageId,sourceNodeId,targetPageId,expectedPages:fresh.map((p:any)=>({pageId:p.id,revision:Number(p.revision)}))})});
+      if(!r.success || !Array.isArray(r.updated)) throw new Error('Invalid design sync response');
+      toast.success(`Design updated on ${r.updated.length} page(s) — drafts only`);
+      try {setPages(await api(`/sites/${site.id}/pages`));}catch{toast.error('Design saved; page list refresh failed');}
+    }catch(e:any){toast.error(e.message);}
+    finally{busy.current=false;setSaving(false);}
   };
 
   /* ── CMS ops ── */
@@ -526,14 +553,19 @@ export const StudioEditor: React.FC<{ onExit?: () => void; accountId?: string }>
         <button onClick={preview ? () => setPreview(null) : showPreview} className="p-1.5 rounded hover:bg-white/10" title="Preview">{preview ? <EyeOff size={16} /> : <Eye size={16} />}</button>
         <label className="flex items-center gap-1 text-[11px] text-gray-400" title="Save draft after 1.8 seconds without edits; never publishes"><input type="checkbox" checked={autosave} onChange={e => setAutosave(e.target.checked)} /> Autosave</label>
         {accountId && <label className="flex items-center gap-1 text-[11px] text-gray-400" title="Opt-in recovery on this trusted device"><input type="checkbox" checked={localBackup} disabled={!backupRef.current || opening} onChange={e => toggleBackup(e.target.checked)} /> Local backup</label>}
-        <button onClick={() => void save()} disabled={saving || opening || !pageId} className="flex items-center gap-1.5 text-xs font-bold bg-[#12141f] border border-[#252a3d] rounded-lg px-3 py-1.5 hover:border-teal-500">
+        <button onClick={() => void save()} disabled={saving || opening || !pageId || conflict} className="flex items-center gap-1.5 text-xs font-bold bg-[#12141f] border border-[#252a3d] rounded-lg px-3 py-1.5 hover:border-teal-500">
           <Save size={13} /> {saving ? 'Saving…' : dirty ? 'Save changes' : 'Save'}
         </button>
-        <button onClick={publish} disabled={saving || opening || !pageId} className="flex items-center gap-1.5 text-xs font-bold bg-teal-600 hover:bg-teal-500 rounded-lg px-3 py-1.5">
+        <button onClick={publish} disabled={saving || opening || !pageId || conflict} className="flex items-center gap-1.5 text-xs font-bold bg-teal-600 hover:bg-teal-500 rounded-lg px-3 py-1.5">
           <Rocket size={13} /> Publish
         </button>
       </header>
 
+      {conflict && <div role="alert" className="flex items-center flex-wrap gap-3 bg-red-950 text-red-100 px-3 py-2 text-xs">
+        <span>Server revision changed. Export your edits, then reload the saved page before saving again.</span>
+        <button className="underline" onClick={()=>exportDraft(doc,'sonic-studio-conflict.json')}>Export current draft</button>
+        <button className="underline disabled:opacity-40" disabled={saving || opening || !pageId} onClick={()=>{if(pageId) void openPage(pageId,true);}}>Reload saved page</button>
+      </div>}
       {recovery && <div role="status" className="flex items-center flex-wrap gap-3 bg-amber-950 text-amber-100 px-3 py-2 text-xs">
         <span>{canRestore(recovery,revision) ? 'Unsaved local draft found.' : 'Local draft is older than or differs from the server revision. Export it; automatic restore is blocked.'}</span>
         <button className="underline disabled:opacity-40" disabled={!canRestore(recovery,revision) || dirty || saving || opening} onClick={restoreRecovery}>Restore draft</button>
@@ -611,7 +643,7 @@ export const StudioEditor: React.FC<{ onExit?: () => void; accountId?: string }>
               </div>
 
               {selected.id !== 'root' && <div className="px-3 py-2 text-[11px] text-gray-400 space-y-1 border-b border-[#1d2130]">
-                <div>{selected.componentId ? 'Linked component · current page' : 'Reusable component'}</div>
+                <div>{selected.componentId ? 'Linked component · saved site pages' : 'Reusable component'}</div>
                 <div className="flex flex-wrap gap-2">
                   <button className="text-teal-300 disabled:opacity-40" disabled={!componentEligible(doc.tree,selected.id)} onClick={() => {
                     const result=duplicateLinked(doc.tree,selected.id);
@@ -625,6 +657,8 @@ export const StudioEditor: React.FC<{ onExit?: () => void; accountId?: string }>
                       if(tree && !validatePage({...doc,tree}).length) edit(d=>({...d,tree}));
                       else toast.error('No eligible linked peers or layout limit reached');
                     }}>Sync peers</button>
+                    <button className="text-teal-300 disabled:opacity-40" disabled={dirty || saving || !!recovery || conflict} onClick={()=>void applyDesign('component-copy',selected.id)}>Copy to page</button>
+                    <button className="text-teal-300 disabled:opacity-40" disabled={dirty || saving || !!recovery || conflict} onClick={()=>void applyDesign('component-sync',selected.id)}>Sync other pages</button>
                     <button className="text-gray-300" onClick={() => edit(d=>({...d,tree:detachLinked(d.tree,selected.id)}))}>Detach</button>
                   </>}
                 </div>
@@ -765,7 +799,8 @@ export const StudioEditor: React.FC<{ onExit?: () => void; accountId?: string }>
                   <div className="bg-[#0f1120] border border-[#252a3d] rounded-xl p-3 space-y-2">
                     <div className="text-[11px] font-extrabold text-teal-300 uppercase tracking-wide">Page design tokens</div>
                     <p className="text-[11px] text-gray-400">Set a token, then use its var(--ss-…) reference in any style field. Tokens apply across this page.</p>
-                    {([['--ss-accent','#0d9488'],['--ss-surface','#ffffff'],['--ss-text','#12141f'],['--ss-space','16px'],['--ss-radius','12px']] as const).map(([key, fallback]) => {
+                    <button disabled={dirty || saving || !!recovery || conflict} className="text-xs text-teal-300 disabled:opacity-40" onClick={()=>void applyDesign('tokens')}>Apply saved tokens to other pages</button>
+                    {([['--ss-accent' ,'#0d9488'],['--ss-surface','#ffffff'],['--ss-text','#12141f'],['--ss-space','16px'],['--ss-radius','12px']] as const).map(([key, fallback]) => {
                       const value = selected.styles?.base?.[key] || fallback;
                       const change = (v: string) => edit(d => ({...d, tree: updateNode(d.tree, 'root', n => ({...n, styles: {...n.styles, base: {...n.styles?.base, [key]:v}}}))}));
                       return <Field key={key} label={key}>{key === '--ss-space' || key === '--ss-radius'

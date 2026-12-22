@@ -1,0 +1,57 @@
+name: SonicStream Studio release certification (no deployment)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  certify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      studio-postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: studio_test
+          POSTGRES_PASSWORD: studio_test
+          POSTGRES_DB: studio_test
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd "pg_isready -U studio_test -d studio_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      # Separate install from the root application's auto-build postinstall.
+      - name: Clean locked dependency install
+        run: |
+          set -o pipefail
+          mkdir -p engineering/certification-run
+          npm ci --ignore-scripts --include=optional 2>&1 | tee engineering/certification-run/install.log
+      - name: Build required native modules
+        run: |
+          set -o pipefail
+          npm rebuild esbuild sqlite3 2>&1 | tee engineering/certification-run/native-rebuild.log
+      # ubuntu-latest has no Chrome; install one so the Chromium gate can run.
+      - name: Install Chromium for the certification gates
+        uses: browser-actions/setup-chrome@v1
+      - name: Run all blocking certification gates
+        env:
+          SONIC_STUDIO_CERT: '1'
+        run: |
+          CHROMIUM="$(command -v google-chrome || command -v chromium || command -v chrome)"
+          test -n "$CHROMIUM"
+          export CHROMIUM
+          node scripts/certify-site-studio.mjs engineering/certification-run
+      - name: Preserve certification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: sonicstream-studio-certification
+          path: engineering/certification-run/
+          if-no-files-found: warn

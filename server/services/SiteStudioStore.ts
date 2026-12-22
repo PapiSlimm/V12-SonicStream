@@ -1,5 +1,5 @@
 import { compilePage, renderDocument, validatePage } from './SiteCompiler.js';
-import type { CollectionsData, SitePageInput } from './SiteCompiler.js';
+import type { CollectionsData, SitePageInput, SiteNode } from './SiteCompiler.js';
 
 export interface SiteQueries {
   get<T = any>(sql: string, params?: any[]): Promise<T | undefined>;
@@ -122,4 +122,92 @@ export async function publishSite(q: SiteQueries, site: any, owner: string, payl
   const r = await q.run('UPDATE artist_sites SET published = 1 WHERE id = ? AND owner_user_id = ?', [site.id, owner]);
   if (r.changes !== 1) throw new StudioError('Site not found', 404);
   return { success: true, published: staged.map(e => e.page.slug), liveUrl: onlyPageId == null ? `/sites/${site.subdomain}` : staged[0].liveUrl, revision };
+}
+
+/** Explicit, draft-only design system operation. Caller holds the site lock. */
+const DESIGN_TOKENS = ['--ss-accent','--ss-surface','--ss-text','--ss-space','--ss-radius'] as const;
+function componentSafe(node: SiteNode, top = true): boolean {
+  return node.type !== 'form' && !node.repeat && (top || !node.componentId)
+    && (node.children || []).every(c=>componentSafe(c,false));
+}
+function findComponent(root: SiteNode, id: string, blocked = false): SiteNode | undefined {
+  if (root.id === id) {
+    if (blocked || root.id === 'root' || !root.componentId || !componentSafe(root)) throw new StudioError('Component is not eligible for cross-page reuse');
+    return root;
+  }
+  for (const c of root.children || []) {
+    const found=findComponent(c,id,blocked || !!root.componentId || !!root.repeat || root.type==='form');
+    if(found) return found;
+  }
+}
+function cloneComponent(source: SiteNode, id?: string, top = true): SiteNode {
+  const result: SiteNode={...source,id:id ?? 'cmp_'+crypto.randomUUID().replace(/-/g,''),children:(source.children || []).map(c=>cloneComponent(c,undefined,false))};
+  if(!top) delete result.componentId;
+  return result;
+}
+function syncComponentTree(root: SiteNode, source: SiteNode, blocked = false): SiteNode {
+  if(root.componentId===source.componentId){
+    if(blocked || root.id==='root' || !componentSafe(root)) throw new StudioError('Target contains an ineligible linked instance');
+    return cloneComponent(source,root.id);
+  }
+  if(!root.children) return root;
+  const kids=root.children.map(c=>syncComponentTree(c,source,blocked || !!root.componentId || !!root.repeat || root.type==='form'));
+  return kids.some((c,i)=>c!==root.children![i])?{...root,children:kids}:root;
+}
+export async function applySiteDesign(q: SiteQueries, site: any, payload: any) {
+  const mode=payload?.mode;
+  if(!['tokens','component-copy','component-sync'].includes(mode) || !Array.isArray(payload.expectedPages) || payload.expectedPages.length>100) throw new StudioError('Invalid design operation');
+  const expected=new Map<number,number>();
+  for(const item of payload.expectedPages) {
+    if(!item || !Number.isSafeInteger(item.pageId) || item.pageId<=0 || expected.has(item.pageId)) throw new StudioError('Invalid page revision list');
+    expected.set(item.pageId,revisionNumber(item.revision));
+  }
+  const pages=await q.all<any>('SELECT * FROM site_pages WHERE site_id = ? ORDER BY id LIMIT 101',[site.id]);
+  if(!pages.length || pages.length>100) throw new StudioError('Invalid site page count');
+  if(expected.size!==pages.length || pages.some(p=>expected.get(Number(p.id))!==Number(p.revision))) throw new StudioError('Site pages changed; reload before synchronizing',409);
+  const source=pages.find(p=>p.id===payload.sourcePageId);
+  if(!source) throw new StudioError('Source page not found',404);
+  const input=checkedDocument(JSON.parse(source.layoutTree || '{}'));
+  const tokenMap: Record<string,string|number>={};
+  let component: SiteNode | undefined;
+  if(mode==='tokens'){
+    for(const key of DESIGN_TOKENS){
+      const value=input.tree.styles?.base?.[key];
+      if(value!==undefined) tokenMap[key]=value;
+    }
+    if(!Object.keys(tokenMap).length) throw new StudioError('Activate at least one source token first');
+  }else{
+    if(typeof payload.sourceNodeId!=='string') throw new StudioError('Select a linked source component');
+    component=findComponent(input.tree,payload.sourceNodeId);
+    if(!component) throw new StudioError('Source component not found',404);
+    if(mode==='component-copy' && !pages.some(p=>p.id===payload.targetPageId && p.id!==source.id)) throw new StudioError('Target page not found',404);
+  }
+  const staged: Array<{page:any;doc:SitePageInput}>=[];
+  let bytes=0;
+  for(const page of pages){
+    if(page.id===source.id || (mode==='component-copy' && page.id!==payload.targetPageId)) continue;
+    const original=checkedDocument(JSON.parse(page.layoutTree || '{}'));
+    let tree=original.tree;
+    if(mode==='tokens'){
+      const base=tree.styles?.base || {};
+      if(Object.entries(tokenMap).every(([k,v])=>base[k]===v)) continue;
+      tree={...tree,styles:{...tree.styles,base:{...base,...tokenMap}}};
+    }else if(mode==='component-copy'){
+      if(tree.repeat || tree.freeLayout) throw new StudioError('Target page has an incompatible root layout');
+      tree={...tree,children:[...(tree.children || []),cloneComponent(component!)]};
+    }else{
+      tree=syncComponentTree(tree,component!);
+      if(tree===original.tree) continue;
+    }
+    const doc=checkedDocument({...original,tree});
+    bytes+=JSON.stringify(doc).length;
+    if(bytes>10_000_000) throw new StudioError('Design update exceeds 10 MB');
+    staged.push({page,doc});
+  }
+  const updated: Array<{pageId:number;revision:number}>=[];
+  for(const {page,doc} of staged){
+    const result=await saveDraft(q,page,{layoutTree:doc,expectedRevision:expected.get(Number(page.id))});
+    if(result.changed) updated.push({pageId:Number(page.id),revision:result.revision});
+  }
+  return {success:true,updated};
 }
