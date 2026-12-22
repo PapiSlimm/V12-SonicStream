@@ -6,6 +6,7 @@ import { generateIsrc } from './codes.service.js';
 import { AppError } from '../../middleware/error.js';
 import { Track } from '../../types.js';
 import multer from 'multer';
+import path from 'path';
 import { notifyAdmins, notify } from '../social/notification.service.js';
 import { validateSignalQuality } from '../../middleware/ingestionGuard.js';
 import { getWritablePath, getGCSBucket, uploadToGCS } from '../../utils/storage.js';
@@ -17,6 +18,25 @@ import { readPolicy, decidePublication } from '../../governance/release-gate.js'
 
 const router = Router();
 const upload = multer({ dest: getWritablePath('uploads/temp/') });
+
+// Persist a freshly-uploaded ORIGINAL to durable storage (R2) so it survives
+// redeploys (the local temp dir is ephemeral) and a retried/failed transcode
+// always has a source. Updates tracks.file_url to the durable URL and returns it
+// for the FFmpeg job to read from. Returns undefined when R2 is unavailable, so
+// the caller falls back to the still-present local temp file.
+async function persistOriginal(trackId: any, localPath: string, originalName?: string): Promise<string | undefined> {
+  try {
+    const ext = (path.extname(originalName || localPath) || '.audio').slice(0, 12);
+    const url = await uploadToGCS(localPath, `originals/${trackId}/source${ext}`);
+    if (url && /^https?:\/\//.test(url)) {
+      await run('UPDATE tracks SET file_url = ? WHERE id = ?', [url, trackId]);
+      return url;
+    }
+  } catch (e: any) {
+    console.error(`[upload] original R2 persist failed for track ${trackId} (using local temp):`, e?.message);
+  }
+  return undefined;
+}
 
 const trackSchema = z.object({
   title: z.string().min(1),
@@ -182,9 +202,13 @@ router.post('/upload', authenticateToken, upload.single('file'), async (req: Aut
   // Notify admins
   await notifyAdmins('new_track', `New track submission: "${title}" by ${req.user?.name}`);
 
-  // Queue FFmpeg processing
+  // Persist the ORIGINAL to durable storage (R2) and transcode from it, so a
+  // redeploy or a retried/failed transcode never loses the source audio.
+  const durableUrl = await persistOriginal(trackId, req.file.path, req.file.originalname);
+  // Queue FFmpeg processing (worker reads fileUrl || filePath).
   addFFmpegJob({
     trackId,
+    fileUrl: durableUrl,
     filePath: req.file.path,
     outputDir: `uploads/streams/${trackId}`
   }).catch(err => console.error('Failed to queue FFmpeg job:', err));
@@ -263,9 +287,13 @@ router.post('/', authenticateToken, upload.single('file'), async (req: AuthReque
     console.error('Failed to notify followers for new track:', err);
   }
 
-  // Queue FFmpeg processing (will update stream_url to HLS later)
+  // Persist the ORIGINAL to durable storage (R2) and transcode from it, so a
+  // redeploy or a retried/failed transcode never loses the source audio.
+  const durableUrl = await persistOriginal(trackId, req.file.path, req.file.originalname);
+  // Queue FFmpeg processing (worker reads fileUrl || filePath; updates stream_url to HLS later).
   addFFmpegJob({
     trackId,
+    fileUrl: durableUrl,
     filePath: req.file.path,
     outputDir: `uploads/streams/${trackId}`
   }).catch(err => console.error('Failed to queue FFmpeg job:', err));
