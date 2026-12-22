@@ -81,6 +81,18 @@ try {
   const live=await call('/sites/w4-postgres');assert.match(live.data,/Live/);assert.ok(!live.data.includes('NOT LIVE'));
   assert.equal((await api('/pages/'+page+'/revisions')).data.length,2);
   console.log('PASS PostgreSQL atomic publish rollback, draft revision and live HTML preserved');
+  const design=doc('Design'); design.tree.styles={base:{'--ss-accent':'#123456'}}; design.tree.children[0].componentId='cmp_pg';
+  const saved=await api('/pages/'+page,'PATCH',{layoutTree:design,expectedRevision:2}); assert.equal(saved.status,200);
+  const revisions=async()=> (await api('/sites/'+site+'/pages')).data.map(p=>({pageId:p.id,revision:p.revision}));
+  const endpoint='/sites/'+site+'/design-sync';
+  const sync=async(mode,extra={})=>api(endpoint,'POST',{mode,sourcePageId:page,expectedPages:await revisions(),...extra});
+  const copied=await sync('component-copy',{sourceNodeId:'h',targetPageId:other});assert.equal(copied.status,200,JSON.stringify(copied.data));
+  const tokens=await sync('tokens');assert.equal(tokens.status,200,JSON.stringify(tokens.data));
+  const target=(await api('/pages/'+other)).data.layoutTree.tree;
+  assert.equal(target.styles.base['--ss-accent'],'#123456');assert.ok(target.children.some(n=>n.componentId==='cmp_pg'));
+  assert.equal((await call('/sites/w4-postgres')).data,live.data);
+  console.log('PASS PostgreSQL design sync drafts only');
+
 } finally {
   if(server) await new Promise(r=>server.close(r));
   if(db) await db.closeDB();

@@ -5,7 +5,7 @@ import { authenticateToken } from '../domains/identity/auth.js';
 import { requireSiteStudio } from '../middleware/siteStudio.js';
 import { all, get, run, transaction } from '../db.js';
 import type { SitePageInput } from '../services/SiteCompiler.js';
-import { checkedDocument, compileStoredPage, loadCollections, lockPage, lockSite, ownedPage, ownedSite, publishSite, saveDraft, StudioError, textField } from '../services/SiteStudioStore.js';
+import { applySiteDesign, checkedDocument, compileStoredPage, loadCollections, lockPage, lockSite, ownedPage, ownedSite, publishSite, saveDraft, StudioError, textField } from '../services/SiteStudioStore.js';
 import type { SiteQueries } from '../services/SiteStudioStore.js';
 
 const router = Router();
@@ -196,6 +196,13 @@ router.post('/pages/:pageId/publish', async (req: AuthRequest, res) => {
     const page = await lockPage(tx, uid(req), req.params.pageId);
     const site = await ownedSite(tx, uid(req), page.siteId);
     return publishSite(tx, site, uid(req), req.body || {}, page.id);
+  });
+  res.json(result);
+});
+router.post('/sites/:id/design-sync', async (req: AuthRequest, res) => {
+  const result=await mutate(async tx=>{
+    const site=await lockSite(tx,uid(req),req.params.id);
+    return applySiteDesign(tx,site,req.body || {});
   });
   res.json(result);
 });

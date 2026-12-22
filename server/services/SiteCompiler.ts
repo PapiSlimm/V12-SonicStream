@@ -406,6 +406,22 @@ export function renderDocument(page: SitePageInput, compiled: CompileResult, sit
   const title = sanitizeText(page.title || siteTitle || 'Untitled');
   const desc = sanitizeText(page.metaDescription || '');
   const og = page.ogImage ? sanitizeUrl(page.ogImage) : '';
+  const canonical = sanitizeUrl(canonicalUrl);
+  const site = sanitizeText(siteTitle || title);
+  // Per-page indexing control; defaults to indexable, honoured when the editor sets `noindex`.
+  const robots = (page as any)?.noindex === true ? 'noindex,nofollow' : 'index,follow';
+  // schema.org WebPage structured data for rich results. Every value is already
+  // HTML-escaped by sanitizeText/sanitizeUrl, so no markup can break out of the
+  // JSON-LD <script> block.
+  const jsonLd = JSON.stringify({
+    '@context': 'https://schema.org',
+    '@type': 'WebPage',
+    name: title,
+    ...(desc ? { description: desc } : {}),
+    url: canonical,
+    ...(site ? { isPartOf: { '@type': 'WebSite', name: site, url: canonical } } : {}),
+    ...(og ? { primaryImageOfPage: og } : {}),
+  });
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -413,10 +429,20 @@ export function renderDocument(page: SitePageInput, compiled: CompileResult, sit
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
 <title>${title}</title>
 ${desc ? `<meta name="description" content="${desc}"/>` : ''}
+<meta name="robots" content="${robots}"/>
+<meta name="theme-color" content="#0b0d15"/>
+<link rel="canonical" href="${canonical}"/>
+<meta property="og:type" content="website"/>
 <meta property="og:title" content="${title}"/>
 ${desc ? `<meta property="og:description" content="${desc}"/>` : ''}
+<meta property="og:url" content="${canonical}"/>
+<meta property="og:site_name" content="${site}"/>
 ${og ? `<meta property="og:image" content="${og}"/>` : ''}
-<link rel="canonical" href="${sanitizeUrl(canonicalUrl)}"/>
+<meta name="twitter:card" content="${og ? 'summary_large_image' : 'summary'}"/>
+<meta name="twitter:title" content="${title}"/>
+${desc ? `<meta name="twitter:description" content="${desc}"/>` : ''}
+${og ? `<meta name="twitter:image" content="${og}"/>` : ''}
+<script type="application/ld+json">${jsonLd}</script>
 <style>${compiled.css}</style>
 </head>
 <body>
