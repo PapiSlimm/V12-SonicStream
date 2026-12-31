@@ -11,7 +11,7 @@ const TOOLS: { icon: LucideIcon; title: string; text: string }[] = [
   { icon: Layout, title: 'Build your website', text: 'Design a site for your work without touching code.' },
   { icon: ShoppingBag, title: 'Sell in the marketplace', text: 'List merch, downloads and memberships alongside other creators.' },
   { icon: Calendar, title: 'Book and promote events', text: 'Publish your shows and answer booking requests in one place.' },
-  { icon: Users, title: 'Keep your fans close', text: 'Organise your contacts, segments and campaigns.' },
+  { icon: Users, title: 'Keep your fans close', text: 'Organize your contacts, segments and campaigns.' },
   { icon: Printer, title: 'Print on demand', text: 'Turn your artwork into physical products.' },
   { icon: Sparkles, title: 'Create with AI', text: 'Lyrics, cover art and campaign ideas when you need a start.' },
   { icon: BarChart3, title: 'See what you earn', text: 'Balances, sales and payouts, all from your own activity.' },
