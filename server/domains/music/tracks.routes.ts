@@ -5,10 +5,11 @@ import { z } from 'zod';
 import { generateIsrc } from './codes.service.js';
 import { AppError } from '../../middleware/error.js';
 import { Track } from '../../types.js';
-import multer from 'multer';
 import path from 'path';
+import fs from 'fs';
 import { notifyAdmins, notify } from '../social/notification.service.js';
-import { validateSignalQuality } from '../../middleware/ingestionGuard.js';
+import { validateSignalQuality, UploadRefused } from '../../middleware/ingestionGuard.js';
+import { acceptUpload, publicPath } from '../../middleware/upload.js';
 import { getWritablePath, getGCSBucket, uploadToGCS } from '../../utils/storage.js';
 
 import { addFFmpegJob, addMasteringJob } from '../../jobs.js';
@@ -17,7 +18,8 @@ import { eventBus, EVENTS } from '../../services/EventBus.js';
 import { readPolicy, decidePublication } from '../../governance/release-gate.js';
 
 const router = Router();
-const upload = multer({ dest: getWritablePath('uploads/temp/') });
+const uploadSong = acceptUpload('file', 'temp', ['audio', 'video']);
+const uploadAny = acceptUpload('file', 'temp', ['audio', 'video', 'image']);
 
 // Persist a freshly-uploaded ORIGINAL to durable storage (R2) so it survives
 // redeploys (the local temp dir is ephemeral) and a retried/failed transcode
@@ -30,6 +32,7 @@ async function persistOriginal(trackId: any, localPath: string, originalName?: s
     const url = await uploadToGCS(localPath, `originals/${trackId}/source${ext}`);
     if (url && /^https?:\/\//.test(url)) {
       await run('UPDATE tracks SET file_url = ? WHERE id = ?', [url, trackId]);
+      fs.unlink(localPath, () => {}); // the durable copy is what everything reads from now on
       return url;
     }
   } catch (e: any) {
@@ -42,7 +45,11 @@ const trackSchema = z.object({
   title: z.string().min(1),
   genre: z.string(),
   price: z.number().min(0),
-  displayArtistName: z.string().optional(),
+  displayArtistName: z.string().max(200).optional(),
+  album: z.string().max(200).optional(),
+  mood: z.string().max(100).optional(),
+  description: z.string().max(5000).optional(),
+  lyrics: z.string().max(20000).optional(),
   isrc: z.string().optional(),
   isVideo: z.boolean().default(false),
   contentRating: z.string().optional(),
@@ -149,15 +156,20 @@ router.get('/:id/stream', async (req, res) => {
 
 // Upload is open to any signed-in user (2026-12). Moderation still gates what
 // goes public; auth is still required.
-router.post('/upload-file', authenticateToken, upload.single('file'), async (req: AuthRequest, res) => {
-  if (!req.file) throw new AppError('File is required', 400);
+router.post('/upload-file', authenticateToken, uploadAny, async (req: AuthRequest, res) => {
+  if (!req.file) throw new AppError((req as any).uploadProblem || 'File is required', 400);
   
-  const relativePath = `/${req.file.path.replace(/\\/g, '/')}`;
-  res.json({ url: relativePath });
+  // Kept in durable storage: the server's own disk is wiped on every deploy.
+  if (getGCSBucket()) {
+    const url = await uploadToGCS(req.file.path, `files/${req.user!.id}/${path.basename(req.file.path)}`);
+    fs.unlink(req.file.path, () => {});
+    return res.json({ url });
+  }
+  res.json({ url: publicPath(req.file.path) });
 });
 
-router.post('/upload', authenticateToken, upload.single('file'), async (req: AuthRequest, res) => {
-  if (!req.file) throw new AppError('File is required', 400);
+router.post('/upload', authenticateToken, uploadSong, async (req: AuthRequest, res) => {
+  if (!req.file) throw new AppError((req as any).uploadProblem || 'File is required', 400);
 
   const title = req.body.title || 'Untitled Track';
   const genre = req.body.genre || 'Electronic';
@@ -168,11 +180,12 @@ router.post('/upload', authenticateToken, upload.single('file'), async (req: Aut
   try {
     await validateSignalQuality(title, req.user?.name || '', req.file.path);
   } catch (err: any) {
-    throw new AppError(err.message, 403);
+    if (err instanceof UploadRefused) throw new AppError(err.message, 400);
+    throw err;
   }
 
   const isrc = req.body.isrc || generateIsrc();
-  const relativePath = `/${req.file.path.replace(/\\/g, '/')}`;
+  const relativePath = publicPath(req.file.path);
   
 
   // The release gate — the ONE place a track becomes public. Publication to
@@ -210,37 +223,38 @@ router.post('/upload', authenticateToken, upload.single('file'), async (req: Aut
     trackId,
     fileUrl: durableUrl,
     filePath: req.file.path,
-    outputDir: `uploads/streams/${trackId}`
+    outputDir: `uploads/streams/${trackId}`,
+    isVideo
   }).catch(err => console.error('Failed to queue FFmpeg job:', err));
 
   res.json({ 
     id: trackId, 
     isrc, 
     url: relativePath,
-    qc: {
-      audio: { status: 'pass', sampleRate: '44.1kHz', complete: true },
-      metadata: { status: 'pass', complete: true },
-      rights: { status: 'pass', complete: true }
-    },
     message: 'Track uploaded and submitted for distribution.' 
   });
 });
 
-router.post('/', authenticateToken, upload.single('file'), async (req: AuthRequest, res) => {
-  const validated = trackSchema.parse(JSON.parse(req.body.data || '{}'));
-  if (!req.file) throw new AppError('File is required', 400);
+router.post('/', authenticateToken, uploadSong, async (req: AuthRequest, res) => {
+  if (!req.file) throw new AppError((req as any).uploadProblem || 'File is required', 400);
+  let details: unknown;
+  try { details = JSON.parse(req.body.data || '{}'); } catch { throw new AppError('The song details could not be read.', 400); }
+  const parsed = trackSchema.safeParse(details);
+  if (!parsed.success) throw new AppError('Give your song a title, a genre and a price of 0 or more.', 400);
+  const validated = parsed.data;
 
   // V12 Sonic-Gate: Automated Moderation
   try {
     await validateSignalQuality(validated.title, req.user?.name || '', req.file.path);
   } catch (err: any) {
-    throw new AppError(err.message, 403);
+    if (err instanceof UploadRefused) throw new AppError(err.message, 400);
+    throw err;
   }
 
   const isrc = validated.isrc || generateIsrc();
   
   // Store the relative path for serving
-  const relativePath = `/${req.file.path.replace(/\\/g, '/')}`;
+  const relativePath = publicPath(req.file.path);
   
 
   // The release gate — the ONE place a track becomes public. Publication to
@@ -261,8 +275,8 @@ router.post('/', authenticateToken, upload.single('file'), async (req: AuthReque
   }
 
   const result = await run(
-    'INSERT INTO tracks (owner_user_id, primary_artist_id, display_artist_name, user_id, artist, title, genre, price, is_video, status, file_url, stream_url, isrc, moderation_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    [req.user?.id, req.user?.id, validated.displayArtistName || req.user?.name, req.user?.id, req.user?.name, validated.title, validated.genre, validated.price, validated.isVideo ? 1 : 0, decision.status ?? 'pending', relativePath, relativePath, isrc, req.user?.isVerified ? 'verified_creator' : 'pending']
+    'INSERT INTO tracks (owner_user_id, primary_artist_id, display_artist_name, user_id, artist, title, genre, price, is_video, status, file_url, stream_url, isrc, moderation_status, album, mood, description, lyrics) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [req.user?.id, req.user?.id, validated.displayArtistName || req.user?.name, req.user?.id, req.user?.name, validated.title, validated.genre, validated.price, validated.isVideo ? 1 : 0, decision.status ?? 'pending', relativePath, relativePath, isrc, req.user?.isVerified ? 'verified_creator' : 'pending', validated.album || null, validated.mood || null, validated.description || null, validated.lyrics || null]
   );
 
   const trackId = result.lastID;
@@ -270,8 +284,8 @@ router.post('/', authenticateToken, upload.single('file'), async (req: AuthReque
   // Notify admins
   await notifyAdmins('new_track', `New track submission: "${validated.title}" by ${req.user?.name}`);
 
-  // Notify followers
-  try {
+  // Notify followers, once it is really out.
+  if (decision.published) try {
     const artist = await get<any>('SELECT id, name FROM artists WHERE user_id = ?', [req.user?.id]);
     if (artist) {
       const followersList = await all<{ userId?: string; user_id?: string }>('SELECT user_id FROM followers WHERE artist_id = ?', [artist.id]);
@@ -295,10 +309,11 @@ router.post('/', authenticateToken, upload.single('file'), async (req: AuthReque
     trackId,
     fileUrl: durableUrl,
     filePath: req.file.path,
-    outputDir: `uploads/streams/${trackId}`
+    outputDir: `uploads/streams/${trackId}`,
+    isVideo: validated.isVideo
   }).catch(err => console.error('Failed to queue FFmpeg job:', err));
 
-  res.json({ id: trackId, isrc, message: 'Track uploaded and live. Processing for adaptive streaming in background.' });
+  res.json({ id: trackId, isrc, message: decision.published ? 'Your song is up. We are preparing it for streaming, which takes a minute or two.' : 'Your song is uploaded and waiting for review.' });
 });
 
 router.post('/:id/master', authenticateToken, requireArtist, async (req: AuthRequest, res) => {
@@ -307,6 +322,7 @@ router.post('/:id/master', authenticateToken, requireArtist, async (req: AuthReq
   
   const track = await get<Track>('SELECT * FROM tracks WHERE id = ?', [id]);
   if (!track) throw new AppError('Track not found', 404);
+  if (![track.userId, (track as any).ownerUserId].includes(req.user!.id)) throw new AppError('Only the owner of a track can master it.', 403);
   
   const masteredPath = `uploads/mastered/${id}_mastered.mp3`;
   

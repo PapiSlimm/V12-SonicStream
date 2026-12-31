@@ -295,6 +295,14 @@ export const processRSS = async (job: { data: any, id?: string }) => {
 };
 
 // Processors
+/** Does the file have a picture ('v') or sound ('a')? */
+const hasStream = (file: string, kind: 'v' | 'a') => new Promise<boolean>(done => {
+  const p = spawn('ffprobe', ['-v', 'error', '-select_streams', kind, '-show_entries', 'stream=index', '-of', 'csv=p=0', file]);
+  let out = '';
+  p.stdout.on('data', d => { out += d; });
+  p.on('error', () => done(false)); p.on('close', () => done(!!out.trim()));
+});
+
 export const processFFmpeg = async (job: Job) => {
   logger.info(`Processing FFmpeg job ${job.id}`);
   const { trackId, fileUrl, filePath, outputDir } = job.data;
@@ -308,7 +316,7 @@ export const processFFmpeg = async (job: Job) => {
   }
 
   try {
-    await job.updateProgress(10);
+    await job.updateProgress?.(10);
     
     if (!sourcePath) {
       throw new Error(`No file source provided for trackId: ${trackId}`);
@@ -322,7 +330,7 @@ export const processFFmpeg = async (job: Job) => {
       fs.copyFileSync(sourcePath, inputPath);
     }
 
-    await job.updateProgress(30);
+    await job.updateProgress?.(30);
 
     /* ──────────────────────────────────────────────────────────────────────
      * SONIC MEDIA PIPELINE (2026-10-07 rewrite)
@@ -346,15 +354,27 @@ export const processFFmpeg = async (job: Job) => {
     const mezzPath = path.join(tempOutputDir, 'mezz.wav');
     const previewPath = path.join(tempOutputDir, 'preview.mp3');
 
-    // 1. ANALYZE — measure loudness (and duration for the DB).
     const durationSec = await probeDuration(inputPath);
+    if (job.data.isVideo && await hasStream(inputPath, 'v')) {
+      // Picture and sound together, one 720p stream any phone or browser can play. A second quality would double the
+      // time on this small server.
+      const sound = await hasStream(inputPath, 'a');
+      await runFFmpeg([
+        '-hide_banner', '-i', inputPath, '-map', '0:v:0', ...(sound ? ['-map', '0:a:0', '-af', 'loudnorm=I=-14:TP=-1.0:LRA=11', '-c:a', 'aac', '-b:a', '160k', '-ar', '44100', '-ac', '2'] : []),
+        '-vf', "scale='trunc(min(1280,iw)/2)*2':-2,format=yuv420p", '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-maxrate', '3M', '-bufsize', '6M',
+        '-force_key_frames', 'expr:gte(t,n_forced*6)', '-f', 'hls', '-hls_time', '6', '-hls_list_size', '0', '-hls_playlist_type', 'vod',
+        '-hls_segment_filename', path.join(tempOutputDir, 'seg_%03d.ts'), path.join(tempOutputDir, 'playlist.m3u8')
+      ]);
+      if (sound) await runFFmpeg(['-hide_banner', '-i', inputPath, '-vn', '-t', '30', '-c:a', 'libmp3lame', '-b:a', '128k', previewPath]);
+    } else {
+    // 1. ANALYZE — measure loudness (and duration for the DB).
     const analysis = await runFFmpegCapture([
       '-hide_banner', '-i', inputPath,
       '-af', 'loudnorm=I=-14:TP=-1.0:LRA=11:print_format=json',
       '-f', 'null', '-'
     ]);
     const ln = parseLoudnorm(analysis);
-    await job.updateProgress(45);
+    await job.updateProgress?.(45);
 
     // 2. MEZZANINE — apply the measured values (true two-pass loudnorm).
     const loudnormFilter = ln
@@ -366,7 +386,7 @@ export const processFFmpeg = async (job: Job) => {
       '-ar', '44100', '-ac', '2', '-c:a', 'pcm_s16le',
       mezzPath
     ]);
-    await job.updateProgress(60);
+    await job.updateProgress?.(60);
 
     // 3. LADDER — one process, three rungs, adaptive master playlist.
     await runFFmpeg([
@@ -384,7 +404,7 @@ export const processFFmpeg = async (job: Job) => {
       '-hls_segment_filename', path.join(tempOutputDir, 'seg_%v_%03d.ts'),
       path.join(tempOutputDir, 'stream_%v.m3u8')
     ]);
-    await job.updateProgress(80);
+    await job.updateProgress?.(80);
 
     // 4. PREVIEW — 30 s, fade in/out, from the normalized mezzanine.
     await runFFmpeg([
@@ -394,6 +414,7 @@ export const processFFmpeg = async (job: Job) => {
       '-c:a', 'libmp3lame', '-b:a', '128k',
       previewPath
     ]);
+    }
 
     // The WAV mezzanine is an intermediate — never ship ~50 MB to storage.
     try { fs.unlinkSync(mezzPath); } catch { /* ignore */ }
@@ -425,7 +446,7 @@ export const processFFmpeg = async (job: Job) => {
           fs.copyFileSync(path.join(tempOutputDir, file), path.join(absoluteOutputDir, file));
         });
         streamUrl = `/${path.join(outputDir, 'playlist.m3u8')}`;
-        previewUrl = `/${path.join(outputDir, 'preview.mp3')}`;
+        if (fs.existsSync(previewPath)) previewUrl = `/${path.join(outputDir, 'preview.mp3')}`;
       }
     } else {
       const absoluteOutputDir = getWritablePath(outputDir);
@@ -438,18 +459,20 @@ export const processFFmpeg = async (job: Job) => {
       });
       
       streamUrl = `/${path.join(outputDir, 'playlist.m3u8')}`;
-      previewUrl = `/${path.join(outputDir, 'preview.mp3')}`;
+      if (fs.existsSync(previewPath)) previewUrl = `/${path.join(outputDir, 'preview.mp3')}`;
     }
 
-    await job.updateProgress(100);
+    await job.updateProgress?.(100);
 
     logger.info(`Track ${trackId} processed successfully`);
     // NOTE: double-quoted "live" was a latent Postgres bug (PG reads double
     // quotes as a COLUMN name) — parameterized now. hls_url is what the
     // /api/stream route redirects to; duration feeds the fallback playlist.
     await run(
-      'UPDATE tracks SET status = ?, stream_url = ?, hls_url = ?, dash_url = ?, preview_url = ?, duration = ? WHERE id = ?',
-      ['live', streamUrl, streamUrl, dashUrl || null, previewUrl, durationSec || null, trackId]
+      // Status stays as the release gate set it: preparing the audio is not approval. 'error' is a failed earlier try.
+      `UPDATE tracks SET status = CASE WHEN status = 'error' THEN 'pending' ELSE status END,
+         stream_url = ?, hls_url = ?, dash_url = ?, preview_url = ?, duration = ? WHERE id = ?`,
+      [streamUrl, streamUrl, dashUrl || null, previewUrl, durationSec || null, trackId]
     );
   } catch (error) {
     logger.error(`FFmpeg processing failed for track ${trackId}:`, error);

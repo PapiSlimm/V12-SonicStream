@@ -110,27 +110,23 @@ const CatalogManager = () => {
     setUploadProgress(10); // Start progress
 
     try {
-      const data = new FormData();
-      data.append('file', uploadFile);
-      data.append('data', JSON.stringify({
+      setUploadProgress(35);
+      const { message } = await api.tracks.upload(uploadFile, {
         title: formData.title,
         displayArtistName: formData.displayArtistName,
         genre: formData.genre,
         price: Number(formData.price || 0.99),
         isVideo: fileType === 'video'
-      }));
-
-      setUploadProgress(35);
-      await api.tracks.upload(data);
+      } as any);
 
       setUploadProgress(100);
-      toast.success('Upload successful!');
+      toast.success(message);
       setShowNewRelease(false);
       setUploadFile(null);
       fetchCatalog();
-    } catch (error) {
+    } catch (error: any) {
       console.error('Upload error:', error);
-      toast.error('Upload failed');
+      toast.error(error?.message || 'Upload failed. Please try again.');
     } finally {
       setIsUploading(false);
     }

@@ -25,6 +25,7 @@ export const TrackUploadModal = ({ isOpen, onClose, onSuccess }: TrackUploadModa
     mood: '',
     lyrics: ''
   });
+  const [doneNote, setDoneNote] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const genres = ['Hip-Hop', 'R&B', 'Electronic', 'Pop', 'Jazz', 'Classical', 'Rock', 'Afrobeats'];
@@ -46,21 +47,8 @@ export const TrackUploadModal = ({ isOpen, onClose, onSuccess }: TrackUploadModa
     if (!file) return;
     setIsUploading(true);
     try {
-      // 1. Upload the audio file
-      const uploadResponse = await api.tracks.uploadFile(file);
-      const fileUrl = uploadResponse.url;
-      
-      // 2. Create the track record with metadata
-        await api.tracks.upload({
-          ...formData,
-          fileUrl: fileUrl,
-          streamUrl: fileUrl,
-          duration: 180, // In a real app, we'd calculate this from the file
-          isVideo: false,
-          ownerUserId: user?.id || '',
-          primaryArtistId: user?.id || ''
-        });
-      
+      const { message } = await api.tracks.upload(file, { ...formData, price: formData.price || 0, isVideo: false } as any);
+      setDoneNote(message);
       setStep('success');
       onSuccess();
     } catch (error: any) {
@@ -96,7 +84,7 @@ export const TrackUploadModal = ({ isOpen, onClose, onSuccess }: TrackUploadModa
               </div>
               <div className="text-center">
                 <p className="text-lg font-bold">Click to select audio file</p>
-                <p className="text-sm text-zinc-500">MP3, WAV, or FLAC (Max 50MB)</p>
+                <p className="text-sm text-zinc-500">MP3, WAV, FLAC or M4A, up to 200 MB</p>
               </div>
               <input 
                 type="file" 
@@ -116,7 +104,7 @@ export const TrackUploadModal = ({ isOpen, onClose, onSuccess }: TrackUploadModa
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-sm font-bold truncate">{file?.name}</p>
-                  <p className="text-xs text-zinc-500">{(file?.size || 0 / (1024 * 1024)).toFixed(2)} MB</p>
+                  <p className="text-xs text-zinc-500">{((file?.size || 0) / (1024 * 1024)).toFixed(1)} MB</p>
                 </div>
                 <button onClick={() => setStep('upload')} className="text-xs font-bold text-zinc-500 hover:text-white uppercase tracking-widest">Change</button>
               </div>
@@ -231,7 +219,7 @@ export const TrackUploadModal = ({ isOpen, onClose, onSuccess }: TrackUploadModa
               <div className="space-y-2">
                 <h3 className="text-2xl font-bold">Upload Successful!</h3>
                 <p className="text-zinc-500 max-w-sm">
-                  Your track has been submitted for moderation. It will be live on SonicStream once approved.
+                  {doneNote}
                 </p>
               </div>
               <button 
