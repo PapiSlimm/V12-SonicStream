@@ -1,4 +1,5 @@
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { toast } from 'react-hot-toast';
 import { motion } from 'framer-motion';
 import { 
   MAIN_NAV_ITEMS, 
@@ -15,9 +16,9 @@ import { ChevronLeft, ChevronRight, LogOut, LayoutDashboard } from 'lucide-react
 
 export const Sidebar = () => {
   const location = useLocation();
+  const navigate = useNavigate();
   const { sidebarOpen, toggleSidebar, setSidebarOpen } = useLayoutStore();
   const { user, logout } = useAuth();
-  const closeOnPhone = () => { if (window.innerWidth < 1024) setSidebarOpen(false); };
 
   const NavLink = ({ item }: { item: any }) => {
     const isActive = location.pathname === item.path;
@@ -30,7 +31,7 @@ export const Sidebar = () => {
     return (
       <Link
         to={item.path}
-        onClick={closeOnPhone}
+        onClick={() => { if (window.innerWidth < 768) setSidebarOpen(false); }}
         className={cn(
           "flex items-center gap-4 px-4 py-3 rounded-2xl transition-all group relative",
           isActive 
@@ -58,14 +59,11 @@ export const Sidebar = () => {
     );
   };
 
-  // Below 1024px the menu is a drawer over the page; it used to take most of a phone's screen on every visit.
   return (
-    <>
-    {sidebarOpen && <div className="lg:hidden fixed inset-0 z-40 bg-black/70" onClick={() => setSidebarOpen(false)} />}
     <motion.aside
       initial={false}
       animate={{ width: sidebarOpen ? 280 : 88 }}
-      className={`h-screen fixed lg:sticky top-0 left-0 bg-zinc-950 lg:bg-black/40 lg:backdrop-blur-3xl border-r border-white/5 flex-col z-50 shrink-0 lg:flex ${sidebarOpen ? 'flex' : 'hidden'}`}
+      className={cn("h-screen sticky top-0 max-md:fixed max-md:left-0 max-md:bg-black/95 bg-black/40 backdrop-blur-3xl border-r border-white/5 flex flex-col z-50", !sidebarOpen && "max-md:hidden")}
     >
       {/* Logo Section */}
       <div className="p-6 flex items-center justify-between">
@@ -85,7 +83,6 @@ export const Sidebar = () => {
         </Link>
         <button 
           onClick={toggleSidebar}
-          aria-label={sidebarOpen ? 'Close menu' : 'Open menu'}
           className="p-2 hover:bg-white/5 rounded-xl text-zinc-500 hover:text-white transition-colors"
         >
           {sidebarOpen ? <ChevronLeft size={20} /> : <ChevronRight size={20} />}
@@ -138,7 +135,7 @@ export const Sidebar = () => {
 
         {user && (
           <button 
-            onClick={() => logout()}
+            onClick={() => { void logout(); navigate('/'); toast.success('You are signed out.'); }}
             className="w-full flex items-center gap-4 px-4 py-3 rounded-2xl text-zinc-400 hover:text-red-400 hover:bg-red-500/5 transition-all group"
           >
             <LogOut size={20} className="shrink-0 group-hover:rotate-12 transition-transform" />
@@ -147,6 +144,5 @@ export const Sidebar = () => {
         )}
       </div>
     </motion.aside>
-    </>
   );
 };

@@ -18,7 +18,7 @@ export const AppShell = ({ children }: { children: React.ReactNode }) => {
         <div 
           id="app-shell-cover-img"
           className="absolute inset-0 bg-cover bg-center opacity-40 brightness-[0.3] contrast-125 scale-110"
-          style={{ backgroundImage: 'url("/media/sonicstream-hero-poster.jpg")' }}
+          style={{ backgroundImage: 'url("https://picsum.photos/seed/concert/1920/1080")' }}
         />
         <div className="absolute inset-0 bg-gradient-to-br from-emerald-500/10 via-purple-500/5 to-blue-500/10" />
         

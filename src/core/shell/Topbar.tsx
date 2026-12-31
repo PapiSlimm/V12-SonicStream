@@ -1,10 +1,8 @@
-import { useLayoutStore } from '../state/layout.store';
 import { useState, useEffect } from 'react';
 import { 
   Search, 
-  Bell, 
+  Menu,
   Sparkles, 
-  User, 
   Settings, 
   LogOut,
   CreditCard,
@@ -20,25 +18,23 @@ import {
   Users,
   Music,
   Compass,
-  Video,
-  Menu
+  Video
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { useOverlayStore } from '../state/overlay.store';
+import { useLayoutStore } from '../state/layout.store';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Link, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { toast } from 'react-hot-toast';
 import { openBillingPortal } from '../../lib/billingPortal';
 
 export const Topbar = () => {
-  const setSidebarOpen = useLayoutStore(s => s.setSidebarOpen);
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
   const initialQuery = searchParams.get('q') || '';
   const [query, setQuery] = useState(initialQuery);
   const { user, logout } = useAuth();
-  const { setNotificationsOpen } = useOverlayStore();
+  const toggleSidebar = useLayoutStore(s => s.toggleSidebar);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
   const [showServicesMenu, setShowServicesMenu] = useState(false);
 
@@ -75,8 +71,10 @@ export const Topbar = () => {
   }, [location.search]);
 
   const handleLogout = async () => {
+    setShowProfileMenu(false);
     await logout();
     navigate('/');
+    toast.success('You are signed out.');
   };
 
   // Define SonicStream's services
@@ -97,11 +95,11 @@ export const Topbar = () => {
   ];
 
   return (
-    <header className="sticky top-0 z-40 backdrop-blur-md border-b border-white/5 bg-black/60 lg:bg-black/20 px-4 lg:px-8 py-4">
-      <div className="flex items-center justify-between gap-3 lg:gap-8">
-        <button onClick={() => setSidebarOpen(true)} aria-label="Open menu" className="lg:hidden p-2 rounded-xl text-white hover:bg-white/10 shrink-0"><Menu size={22} /></button>
+    <header className="sticky top-0 z-40 backdrop-blur-md border-b border-white/5 bg-black/20 px-4 md:px-8 py-4">
+      <div className="flex items-center justify-between gap-3 md:gap-8">
+        <button onClick={toggleSidebar} aria-label="Open menu" className="md:hidden p-2 rounded-xl text-zinc-300 hover:bg-white/5"><Menu size={22} /></button>
         {/* Search Bar */}
-        <form onSubmit={handleSearch} className="flex-1 min-w-0 max-w-md relative group">
+        <form onSubmit={handleSearch} className="hidden md:block flex-1 max-w-md relative group">
           <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-zinc-500 group-focus-within:text-emerald-400 transition-colors" size={18} />
           <input 
             type="text" 
@@ -133,7 +131,7 @@ export const Topbar = () => {
         </div>
 
         {/* All Services Dropdown Trigger */}
-        <div className="relative shrink-0">
+        <div className="relative shrink-0 hidden md:block">
           <button 
             onClick={() => setShowServicesMenu(!showServicesMenu)}
             className={`flex items-center gap-2 px-4 py-2 rounded-2xl border transition-all text-sm font-semibold text-white ${
@@ -143,7 +141,7 @@ export const Topbar = () => {
             }`}
           >
             <Grid size={16} />
-            <span className="hidden sm:inline">Services</span>
+            <span>Services</span>
             <ChevronDown size={14} className={`transition-transform duration-200 ${showServicesMenu ? 'rotate-180' : ''}`} />
           </button>
 
@@ -189,7 +187,7 @@ export const Topbar = () => {
         </div>
 
         {/* Actions Section */}
-        <div className="flex items-center gap-6">
+        <div className="flex items-center gap-3 md:gap-6">
           {isPro && (
             <div className="hidden md:flex items-center gap-2 px-4 py-1.5 bg-emerald-500/10 border border-emerald-500/20 rounded-full text-emerald-400 text-[10px] font-black uppercase tracking-widest shadow-lg shadow-emerald-500/10">
               <Sparkles size={12} className="animate-pulse" />
@@ -197,16 +195,15 @@ export const Topbar = () => {
             </div>
           )}
 
-          <button 
-            onClick={() => setNotificationsOpen(true)}
-            className="relative p-2 text-zinc-400 hover:text-white hover:bg-white/5 rounded-xl transition-all group"
-          >
-            <Bell size={20} className="group-hover:rotate-12 transition-transform" />
-            <span className="absolute top-2 right-2 w-2 h-2 bg-emerald-500 rounded-full border-2 border-black" />
-          </button>
+          {!user && (
+            <div className="flex items-center gap-2 shrink-0">
+              <Link to="/signin" className="px-4 py-2 rounded-xl text-sm font-bold text-zinc-300 hover:text-white hover:bg-white/5 transition-all whitespace-nowrap">Sign in</Link>
+              <Link to="/signup" className="px-4 py-2 rounded-xl text-sm font-bold bg-emerald-500 text-black hover:bg-emerald-400 transition-all whitespace-nowrap">Join free</Link>
+            </div>
+          )}
 
           {/* User Profile Menu */}
-          <div className="relative">
+          {user && <div className="relative">
             <button 
               onClick={() => setShowProfileMenu(!showProfileMenu)}
               className="flex items-center gap-3 p-1 rounded-full bg-white/5 border border-white/10 hover:bg-white/10 transition-all group"
@@ -237,14 +234,10 @@ export const Topbar = () => {
                       <p className="text-[10px] text-zinc-500 truncate uppercase tracking-widest font-black">{user?.email}</p>
                     </div>
                     <div className="p-2">
-                      <button className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-zinc-400 hover:text-white hover:bg-white/5 transition-all">
-                        <User size={18} />
-                        <span className="text-sm font-medium">Profile</span>
-                      </button>
-                      <button className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-zinc-400 hover:text-white hover:bg-white/5 transition-all">
+                      <Link to="/settings" onClick={() => setShowProfileMenu(false)} className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-zinc-400 hover:text-white hover:bg-white/5 transition-all">
                         <Settings size={18} />
-                        <span className="text-sm font-medium">Settings</span>
-                      </button>
+                        <span className="text-sm font-medium">Profile & Settings</span>
+                      </Link>
                       <button
                         onClick={handleBilling}
                         disabled={billingBusy}
@@ -266,7 +259,7 @@ export const Topbar = () => {
                 </>
               )}
             </AnimatePresence>
-          </div>
+          </div>}
         </div>
       </div>
     </header>
