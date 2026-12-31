@@ -124,7 +124,7 @@ export const SegmentLandingPage = ({ segment }: SegmentLandingPageProps) => {
   }
 
   return (
-    <div className="min-h-screen bg-[#070a13] text-gray-100 selection:bg-violet-500/30 selection:text-violet-300 font-sans overflow-x-hidden pt-12">
+    <div className="min-h-screen bg-[#070a13] text-gray-100 selection:bg-violet-500/30 selection:text-violet-300 font-sans relative isolate overflow-hidden pt-12">
       <Helmet>
         <title>{`SonicStream | ${content.title}`}</title>
         <meta name="description" content={content.description} />

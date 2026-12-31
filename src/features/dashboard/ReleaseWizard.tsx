@@ -1,3 +1,4 @@
+import { apiFetch } from '../../api/apiFetch';
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
@@ -57,9 +58,8 @@ export const ReleaseWizard = ({ onClose, onComplete }: { onClose: () => void, on
     setIsSubmitting(true);
     try {
       // 1. Create Release
-      const response = await fetch('/api/distribution/releases', {
+      const release = await apiFetch<{ id: string }>('/api/distribution/releases', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           title: data.title,
           type: data.type,
@@ -68,10 +68,9 @@ export const ReleaseWizard = ({ onClose, onComplete }: { onClose: () => void, on
           releaseDate: data.releaseDate
         })
       });
-      const release = await response.json();
 
       // 2. Start Pipeline
-      await fetch(`/api/distribution/releases/${release.id}/distribute`, {
+      await apiFetch(`/api/distribution/releases/${release.id}/distribute`, {
         method: 'POST'
       });
 

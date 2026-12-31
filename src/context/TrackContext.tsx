@@ -229,9 +229,6 @@ export const TrackProvider = ({ children }: { children: ReactNode }) => {
     setCurrentTrack(track);
     setIsPlaying(true);
     setIsPreviewMode(!!options.preview);
-    
-    // Logic for initializing HLS/DASH stream would be injected here
-    console.log(`Initializing ${track.hlsUrl ? 'HLS' : 'DASH'} stream for: ${track.title}`);
   }, []);
 
   const pause = useCallback(() => {

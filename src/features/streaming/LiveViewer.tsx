@@ -106,7 +106,7 @@ export const LiveViewer = () => {
       }
     });
 
-    socket.on('webrtc-disconnect-stream', () => {
+    socket.on('webrtc-streamer-disconnected', () => {
       if (cancelled) return;
       teardownPeers();
       if (videoRef.current) videoRef.current.srcObject = null;

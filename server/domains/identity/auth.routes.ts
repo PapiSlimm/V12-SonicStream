@@ -19,7 +19,7 @@ import { authenticateToken, AuthRequest } from './auth.js';
 import { config } from '../../config.js';
 import { notifyEcosystem } from '../../ecosystem/hub.js';
 import { sendEmail } from '../social/notification.service.js';
-import { claimFounderSeat } from './founders.js';
+import { claimFounderSeat, promoteOwners } from './founders.js';
 
 const router = Router();
 
@@ -226,6 +226,7 @@ router.post('/verify-email', async (req, res) => {
   const u = await get<any>('SELECT id FROM users WHERE email_verify_token = ?', [token]);
   if (!u) throw new AppError('This verification link is invalid or has already been used.', 400);
   await run('UPDATE users SET email_verified = 1, email_verify_token = NULL WHERE id = ?', [u.id]);
+  await promoteOwners();
   res.json({ success: true });
 });
 

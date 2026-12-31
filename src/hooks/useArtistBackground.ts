@@ -13,7 +13,7 @@ export const useArtistBackground = (artistId: string | number, subscription: 'fr
         method: 'POST',
         headers: { 
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${localStorage.getItem('token')}`
+          'Authorization': `Bearer ${localStorage.getItem('sonic_token')}`
         },
         body: JSON.stringify({
           artistId,

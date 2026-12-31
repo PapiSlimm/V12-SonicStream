@@ -16,7 +16,7 @@ export const artistApi = {
     ...json({ availability })
   }),
   getArtists: async () => {
-    return apiFetch<Artist[]>('/api/artist');
+    return apiFetch<Artist[]>('/api/bookings/artists');
   },
   getProfile: async (id: string) => {
     return apiFetch<Artist>(`/api/artist/${id}`);

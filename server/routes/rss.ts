@@ -6,10 +6,11 @@ import { REAL_FEED_ITEMS, refreshRSSFeeds } from '../services/rssService.js';
 
 const router = Router();
 
-router.get('/', authenticateToken, async (req: AuthRequest, res) => {
+let refreshed = 0;
+// Public: the wall is in the main menu and the sitemap, so visitors have to be able to read it.
+router.get('/', async (_req, res) => {
   try {
-    // Generate/refresh feeds dynamically so they are automated daily
-    await refreshRSSFeeds();
+    if (Date.now() - refreshed > 60_000) { refreshed = Date.now(); await refreshRSSFeeds(); }
     const feeds = await all(`SELECT * FROM rss_feeds WHERE ${REAL_FEED_ITEMS} ORDER BY created_at DESC LIMIT 100`);
     res.json(feeds);
   } catch (err) {
@@ -46,8 +47,8 @@ router.post('/product', authenticateToken, async (req: AuthRequest, res) => {
   }
 });
 
-router.post('/share', authenticateToken, async (req: AuthRequest, res) => {
-  const { feedId } = req.body;
+router.post(['/share', '/share/:feedId'], authenticateToken, async (req: AuthRequest, res) => {
+  const feedId = Number(req.params.feedId ?? req.body?.feedId) || 0;
   
   try {
     const feed = await get<any>('SELECT * FROM rss_feeds WHERE id = ?', [feedId]);
@@ -57,7 +58,7 @@ router.post('/share', authenticateToken, async (req: AuthRequest, res) => {
     await run(`
       INSERT INTO posts (user_id, content, media_url, type)
       VALUES (?, ?, ?, ?)
-    `, [req.user?.id, `Check out this news: ${feed.title}\n\n${feed.content}`, feed.media_url, 'text']);
+    `, [req.user?.id, `Check out this news: ${feed.title}\n\n${feed.content}`, feed.mediaUrl, 'text']);
 
     res.json({ success: true });
   } catch (err) {

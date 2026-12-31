@@ -49,7 +49,7 @@ export async function refreshRSSFeeds() {
       SELECT r.*, u.name as artist_name 
       FROM releases r 
       JOIN users u ON r.user_id = u.id 
-      WHERE r.status = 'live' AND r.created_at > ${minutesAgo(20)}
+      WHERE UPPER(r.status) IN ('LIVE', 'SUBMITTED', 'DISTRIBUTED') AND r.created_at > ${minutesAgo(1440)}
     `);
     
     for (const release of releases) {
@@ -64,19 +64,21 @@ export async function refreshRSSFeeds() {
       `, [`New Release: ${relTitle} by ${artistName}`, `New ${relType} out now!`, userId]);
     }
 
-    // 2. Recently uploaded videos
+    // 2. Recently published songs and videos. Looking back a day catches ones that were published after a review;
+    // the clean-up below keeps only the first copy of each.
     const videos = await all<any>(`
-      SELECT * FROM tracks WHERE is_video = 1 AND created_at > ${minutesAgo(20)}
+      SELECT * FROM tracks WHERE status = 'live' AND created_at > ${minutesAgo(1440)}
     `);
     for (const video of videos) {
       const trackTitle = typeof video.title === 'string' ? video.title : 'Untitled Video';
-      const trackArtist = typeof video.artist === 'string' ? video.artist : 'Unknown Artist';
+      const trackArtist = video.displayArtistName || video.artist || 'a SonicStream artist';
       const fileUrl = typeof video.file_url === 'string' ? video.file_url : (typeof video.fileUrl === 'string' ? video.fileUrl : '');
 
       await run(`
         INSERT INTO rss_feeds (title, content, type, category, media_url)
-        VALUES (?, ?, 'video', 'New Video', ?)
-      `, [`New Video: ${trackTitle}`, `Check out the latest video from ${trackArtist}`, fileUrl]);
+        VALUES (?, ?, ?, ?, ?)
+      `, Number(video.isVideo) ? [`New Video: ${trackTitle}`, `Check out the latest video from ${trackArtist}`, 'video', 'New Video', fileUrl]
+        : [`New song: ${trackTitle} by ${trackArtist}`, 'Listen now on SonicStream.', 'release', 'New Release', video.coverUrl || null]);
     }
 
     // Deduplication logic

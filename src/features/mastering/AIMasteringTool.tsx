@@ -123,7 +123,7 @@ export const AIMasteringTool: React.FC = () => {
 
   const fetchJobs = async () => {
     try {
-      const tracks = await api.get<Track[]>('/tracks');
+      const tracks = await api.get<Track[]>('/api/tracks/mine');
       setRecentJobs(tracks.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).slice(0, 5));
     } catch (error) {
       console.error('Failed to fetch jobs:', error);
@@ -195,7 +195,7 @@ export const AIMasteringTool: React.FC = () => {
         name: activePreset.name
       } : undefined;
 
-      await api.post(`/tracks/${id}/master`, { 
+      await api.post(`/api/tracks/${id}/master`, { 
         profile: selectedProfile,
         settings: settingsPayload
       });

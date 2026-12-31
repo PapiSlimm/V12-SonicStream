@@ -28,7 +28,7 @@ const PrintingStore = ({ onNavigate }: { onNavigate?: (tab: string) => void }) =
     try {
       const response = await fetch(`/api/printing/order-by-session/${sessionId}`, {
         headers: {
-          'Authorization': `Bearer ${localStorage.getItem('token')}`
+          'Authorization': `Bearer ${localStorage.getItem('sonic_token')}`
         }
       });
       if (response.ok) {

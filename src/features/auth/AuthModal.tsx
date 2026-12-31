@@ -6,6 +6,7 @@ import { useSearchParams, useNavigate, Link } from 'react-router-dom';
 // endpoints. Firebase (suspended GCP project) is no longer in the sign-in path.
 import * as sonicAuth from '../../lib/sonicAuth';
 import { cn } from '../../utils/cn';
+import { FounderOffer } from '../landing/FounderOffer';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -75,6 +76,7 @@ export const AuthModal = ({ isOpen, onClose, initialMode = 'signin' }: AuthModal
           <div className="text-center space-y-2">
             <h3 className="text-2xl font-bold">{isLogin ? 'Welcome Back' : 'Join SonicStream'}</h3>
             <p className="text-zinc-500 text-sm">{isLogin ? 'Access your creator business hub' : 'Start building your creator economy'}</p>
+            {!isLogin && <FounderOffer className="w-full justify-center text-sm" />}
           </div>
 
           {error && (

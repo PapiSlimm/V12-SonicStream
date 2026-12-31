@@ -83,7 +83,7 @@ export const MasteringStudio: React.FC<MasteringStudioProps> = ({ track, onClose
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${localStorage.getItem('token')}`
+          'Authorization': `Bearer ${localStorage.getItem('sonic_token')}`
         },
         body: JSON.stringify({ settings, profile: selectedProfile })
       });

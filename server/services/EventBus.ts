@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import { EventEmitter } from 'events';
 import { serviceRegistry } from './ServiceRegistry.js';
 
@@ -27,6 +28,9 @@ export const EVENTS = {
 
 export type EventName = typeof EVENTS[keyof typeof EVENTS];
 
+// This server also hears its own broadcasts; without a sender id every handler ran twice.
+const INSTANCE = randomUUID();
+
 class EventBus extends EventEmitter {
   private hasSubscribedRedis = false;
 
@@ -38,7 +42,8 @@ class EventBus extends EventEmitter {
         sub.on('message', (channel: string, message: string) => {
           if (channel === 'sonicstream:events') {
             try {
-              const { event, payload } = JSON.parse(message);
+              const { event, payload, __metadata } = JSON.parse(message);
+              if (__metadata?.origin === INSTANCE) return;
               // Trigger local super emitter, bypassing recursive Redis publishes
               super.emit(event, payload);
             } catch (err) {
@@ -69,10 +74,10 @@ class EventBus extends EventEmitter {
     console.log(`[EventBus] ${event} [${eventId}] @ ${timestamp}`);
 
     const redis = serviceRegistry.get('redis');
-    if (redis && !redis.simulated) {
+    if (redis && !redis.simulated && typeof redis.publish === 'function') {
       this.setupRedisSubscription(redis);
       // Publish event to Redis network channels
-      redis.publish('sonicstream:events', JSON.stringify({ event, payload, __metadata: { eventId, timestamp } }))
+      redis.publish('sonicstream:events', JSON.stringify({ event, payload, __metadata: { eventId, timestamp, origin: INSTANCE } }))
         .catch((pubErr: any) => console.warn('[EventBus] Post-publish packet lost:', pubErr.message));
     }
 

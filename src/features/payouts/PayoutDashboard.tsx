@@ -46,7 +46,7 @@ export const PayoutDashboard = () => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${localStorage.getItem('token')}`
+          'Authorization': `Bearer ${localStorage.getItem('sonic_token')}`
         },
         body: JSON.stringify({ threshold: val })
       });
@@ -65,7 +65,7 @@ export const PayoutDashboard = () => {
   const fetchPayouts = async () => {
     try {
       const res = await fetch('/api/payouts/history', {
-        headers: { 'Authorization': `Bearer ${localStorage.getItem('token')}` }
+        headers: { 'Authorization': `Bearer ${localStorage.getItem('sonic_token')}` }
       });
       if (res.ok) {
         const data = await res.json();
@@ -100,7 +100,7 @@ export const PayoutDashboard = () => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${localStorage.getItem('token')}`
+          'Authorization': `Bearer ${localStorage.getItem('sonic_token')}`
         },
         body: JSON.stringify({ amount: requestedAmount, method })
       });

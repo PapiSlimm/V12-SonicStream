@@ -1,4 +1,5 @@
 import { AnimatePresence } from 'motion/react';
+import { PlayerBar } from '../../components/Player/PlayerBar';
 import { AuthModal } from '../../features/auth/AuthModal';
 import { useOverlayStore } from '../state/overlay.store';
 import { useUIStore } from '../state/ui.store';
@@ -18,6 +19,8 @@ export function GlobalUI() {
   };
 
   return (
+    <>
+    <PlayerBar />
     <AnimatePresence>
       {isAnyAuthOpen && (
         <AuthModal 
@@ -26,5 +29,6 @@ export function GlobalUI() {
         />
       )}
     </AnimatePresence>
+    </>
   );
 }

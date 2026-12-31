@@ -3,6 +3,7 @@ import { motion } from 'framer-motion';
 import { ArrowRight, BarChart3, Calendar, Layout, Music, Printer, ShieldCheck, ShoppingBag, Sparkles, Users, type LucideIcon } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { FounderOffer } from './FounderOffer';
 import { SUBSCRIPTION_TIERS } from '../../constants/pricing';
 
 const TOOLS: { icon: LucideIcon; title: string; text: string }[] = [
@@ -108,6 +109,8 @@ export const LandingPage = memo(() => {
             </span>
           </motion.div>
 
+          {!user && <div className="pt-4"><FounderOffer /></div>}
+
           <motion.div
             initial={{ opacity: 0, y: 15 }}
             animate={{ opacity: 1, y: 0 }}
@@ -145,11 +148,12 @@ export const LandingPage = memo(() => {
 
 
       {/* --- TIER PACKAGES: choose a plan to unlock the platform --- */}
-      <section className="py-16 px-6 max-w-7xl mx-auto border-b border-white/5">
+      <section id="pricing" className="py-16 px-6 max-w-7xl mx-auto border-b border-white/5">
         <div className="text-center space-y-3 mb-10">
           <p className="text-[10px] text-emerald-400 uppercase tracking-widest font-black">Choose Your Package</p>
           <h3 className="text-3xl sm:text-5xl font-black text-white uppercase tracking-tight">Pick a plan, unlock everything</h3>
           <p className="text-zinc-400 max-w-xl mx-auto text-sm">Every creator starts by choosing a tier. Your package sets your access and your marketplace commission — upgrade anytime.</p>
+          {!user && <FounderOffer />}
         </div>
         <div className="grid gap-5 md:grid-cols-3 lg:grid-cols-5">
           {Object.values(SUBSCRIPTION_TIERS).map((t: any) => {

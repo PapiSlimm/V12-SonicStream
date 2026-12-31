@@ -79,7 +79,7 @@ export const Topbar = () => {
 
   // Define SonicStream's services
   const services = [
-    { name: 'Live Broadcast', description: 'Omnicast to social sites', path: '/live-stream', icon: Video, color: 'text-rose-400' },
+    { name: 'Live Broadcast', description: 'Go live from your camera', path: '/live-stream', icon: Video, color: 'text-rose-400' },
     { name: 'Discover', description: 'Explore premium music', path: '/', icon: Compass, color: 'text-indigo-400' },
     { name: 'Smart Feed', description: 'Personalized stream feed', path: '/feed', icon: Sparkles, color: 'text-yellow-400' },
     { name: 'AI Studio', description: 'AI mastering & isolation', path: '/ai', icon: Sparkles, color: 'text-emerald-400' },
@@ -88,7 +88,7 @@ export const Topbar = () => {
     { name: 'Bookings', description: 'Host gigs & ticket sales', path: '/bookings', icon: Calendar, color: 'text-blue-400' },
     { name: 'SonicRooms', description: 'Interactive chat rooms', path: '/rooms', icon: Headphones, color: 'text-cyan-400' },
     { name: 'Radio Hub', description: 'Continuous broadcast stream', path: '/radio', icon: Radio, color: 'text-amber-400' },
-    { name: 'Growth Tools', description: 'Promote with Smart Links', path: '/growth', icon: TrendingUp, color: 'text-green-400' },
+    { name: 'Growth Tools', description: 'Ideas and captions to post', path: '/growth', icon: TrendingUp, color: 'text-green-400' },
     { name: 'News Wall', description: 'Industry news & updates', path: '/news', icon: Newspaper, color: 'text-orange-400' },
     { name: 'Affiliates', description: 'Refer artists and earn', path: '/affiliate', icon: Users, color: 'text-red-400' },
     { name: 'Playlists', description: 'Your custom playlist catalogs', path: '/playlists', icon: Music, color: 'text-teal-400' },

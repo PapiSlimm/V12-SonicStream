@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { api } from '../../api';
 import { 
   Newspaper, 
-  ExternalLink, 
   Share2, 
   RefreshCw, 
   TrendingUp, 
@@ -14,6 +13,13 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import { formatDistanceToNow } from 'date-fns';
 import { toast } from 'react-hot-toast';
+import { Link } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
+
+/** A wall item may have no picture, text or date. None of that may take the page down. */
+const ago = (value: unknown) => { const d = new Date(String(value ?? '')); return Number.isNaN(d.getTime()) ? '' : `${formatDistanceToNow(d)} ago`; };
+const placeOf = (type: string) => type === 'product' ? '/marketplace' : '/discovery/releases';
+const isPicture = (url?: string) => !!url && !/\.(mp4|webm|mov|mp3|wav|m3u8)(\?|$)/i.test(url);
 
 interface NewsWallProps {
   type?: 'news' | 'updates' | 'culture' | 'all';
@@ -29,6 +35,7 @@ export const NewsWall: React.FC<NewsWallProps> = ({
   const [feeds, setFeeds] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<string>(type);
+  const { user } = useAuth();
   const [searchQuery, setSearchQuery] = useState('');
 
   useEffect(() => {
@@ -59,8 +66,8 @@ export const NewsWall: React.FC<NewsWallProps> = ({
   };
 
   const filteredFeeds = feeds.filter(feed => (filter === 'all' || feed.type === filter) && (
-    feed.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    feed.content.toLowerCase().includes(searchQuery.toLowerCase()))
+    String(feed.title ?? '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+    String(feed.content ?? '').toLowerCase().includes(searchQuery.toLowerCase()))
   );
 
   const getIcon = (type: string) => {
@@ -158,9 +165,9 @@ export const NewsWall: React.FC<NewsWallProps> = ({
 
                   {/* Image/Preview */}
                   <div className="aspect-video relative overflow-hidden bg-zinc-800">
-                    {feed.image_url ? (
+                    {isPicture(feed.mediaUrl) ? (
                       <img 
-                        src={feed.image_url} 
+                        src={feed.mediaUrl} 
                         alt={feed.title}
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-1000"
                         referrerPolicy="no-referrer"
@@ -176,8 +183,8 @@ export const NewsWall: React.FC<NewsWallProps> = ({
                   {/* Content */}
                   <div className="p-8 flex-1 flex flex-col space-y-4">
                     <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-widest text-zinc-500">
-                      <span>{feed.source}</span>
-                      <span>{formatDistanceToNow(new Date(feed.created_at))} ago</span>
+                      <span>{feed.category}</span>
+                      <span>{ago(feed.createdAt)}</span>
                     </div>
                     
                     <h3 className="text-2xl font-black tracking-tight leading-tight group-hover:text-emerald-400 transition-colors line-clamp-2">
@@ -189,32 +196,18 @@ export const NewsWall: React.FC<NewsWallProps> = ({
                     </p>
 
                     <div className="pt-6 mt-auto flex items-center justify-between border-t border-white/5">
-                      <a 
-                        href={feed.link} 
-                        target="_blank" 
-                        rel="noopener noreferrer"
-                        className="flex items-center gap-2 text-xs font-black uppercase tracking-widest text-emerald-400 hover:text-emerald-300 transition-colors"
-                      >
-                        Read Full <ArrowRight size={14} />
-                      </a>
-                      
-                      <div className="flex gap-2">
-                        <button 
+                      <Link to={placeOf(feed.type)} className="flex items-center gap-2 text-xs font-black uppercase tracking-widest text-emerald-400 hover:text-emerald-300 transition-colors">
+                        {feed.type === 'product' ? 'See it in the store' : 'Listen'} <ArrowRight size={14} />
+                      </Link>
+                      {user && (
+                        <button
                           onClick={() => handleShare(feed.id)}
                           className="p-3 bg-white/5 border border-white/10 rounded-xl text-zinc-400 hover:text-white hover:bg-white/10 transition-all"
                           title="Share to Social Feed"
                         >
                           <Share2 size={18} />
                         </button>
-                        <a 
-                          href={feed.link}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="p-3 bg-white/5 border border-white/10 rounded-xl text-zinc-400 hover:text-white hover:bg-white/10 transition-all"
-                        >
-                          <ExternalLink size={18} />
-                        </a>
-                      </div>
+                      )}
                     </div>
                   </div>
                 </motion.article>

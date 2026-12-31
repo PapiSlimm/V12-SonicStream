@@ -32,12 +32,7 @@ export const ProfileSettings: React.FC = () => {
 
   const fetchProfile = async () => {
     try {
-      const response = await fetch('/api/user/profile', {
-        headers: {
-          'Authorization': `Bearer ${localStorage.getItem('token')}`
-        }
-      });
-      const data = await response.json();
+      const data = await api.get<any>('/api/user/profile');
       setProfile({
         ...data,
         socialLinks: data.socialLinks ? {
@@ -60,7 +55,7 @@ export const ProfileSettings: React.FC = () => {
           reddit: '',
           tiktok: ''
         },
-        preferredGenres: data.preferredGenres ? JSON.parse(data.preferredGenres) : []
+        preferredGenres: (data.preferredGenres && JSON.parse(data.preferredGenres)) || []
       });
     } catch (error) {
       console.error('Failed to fetch profile:', error);

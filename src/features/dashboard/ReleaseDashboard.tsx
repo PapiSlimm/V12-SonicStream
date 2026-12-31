@@ -1,3 +1,4 @@
+import { apiFetch } from '../../api/apiFetch';
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
@@ -28,9 +29,7 @@ export const ReleaseDashboard = () => {
 
   const fetchReleases = async () => {
     try {
-      const response = await fetch('/api/distribution/releases');
-      const data = await response.json();
-      setReleases(data);
+      setReleases(await apiFetch<Release[]>('/api/distribution/releases'));
     } catch (err) {
       console.error(err);
     } finally {

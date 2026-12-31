@@ -4,6 +4,7 @@ import { Meta } from '../../components/SEO/Meta';
 import { MusicGroupSchema } from '../../components/SEO/JsonLd';
 import { ShareButtons } from '../../components/social/ShareButtons';
 import { Artwork, EmptyState, Loading, Panel } from '../../shared/ui/Page';
+import { BookingRequest } from './BookingRequest';
 import { EventRow, TrackRow, artistOf, matches, slugify, upcoming, useCatalogueArtists, useCatalogueEvents, useCatalogueTracks } from './catalogue';
 
 export const ArtistSEOPage = () => {
@@ -39,6 +40,7 @@ export const ArtistSEOPage = () => {
         </div>
       </header>
       {artist.bio && <Panel title="About"><p className="text-zinc-300 whitespace-pre-line">{artist.bio}</p></Panel>}
+      <BookingRequest artist={artist} />
       <Panel title="Music">{mine.length ? <ul>{mine.map(t => <TrackRow key={t.id} track={t} />)}</ul> : <EmptyState icon={Music} title="No releases yet" />}</Panel>
       <Panel title="Upcoming events">{shows.length ? <ul>{shows.map(e => <EventRow key={e.id} event={e} />)}</ul> : <EmptyState icon={Calendar} title="No upcoming events" />}</Panel>
     </div>
