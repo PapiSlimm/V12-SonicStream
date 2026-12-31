@@ -24,25 +24,23 @@ import { AIMasteringTool } from '../mastering/AIMasteringTool';
 import { LyricsAssistant } from './LyricsAssistant';
 import { SongGenerator } from './SongGenerator';
 import { VideoRefinementStudio } from './VideoRefinementStudio';
-import { AiJobsFeeDashboard } from './AiJobsFeeDashboard';
 
 export const AIToolsHub = () => {
   const { user, isStar, isVisionary, isPro, isEnterprise, isCreatorTier, isAdmin } = useAuth();
-  const [activeTool, setActiveTool] = useState<'motion' | 'fonts' | 'templates' | 'presets' | 'cover' | 'mastering' | 'lyrics' | 'refinement' | 'ai_jobs_fees'>('mastering');
+  const [activeTool, setActiveTool] = useState<'motion' | 'fonts' | 'templates' | 'presets' | 'cover' | 'mastering' | 'lyrics' | 'refinement'>('mastering');
   
   const isPaid = isStar || isCreatorTier || isVisionary || isPro || isEnterprise || isAdmin;
 
-  const allTools = [
-    { id: 'motion', name: 'SonicMotion', icon: Video, description: 'AI Motion Graphics Studio', restricted: !isPaid || isCreatorTier, feature: 'VIDEO' },
+  const allTools: { id: string; name: string; icon: typeof Video; description: string; restricted: boolean; feature?: string; soon?: boolean }[] = [
+    { id: 'motion', name: 'SonicMotion', icon: Video, description: 'AI Motion Graphics Studio', restricted: true, soon: true, feature: 'VIDEO' },
     { id: 'fonts', name: 'Font Explorer', icon: Type, description: 'AI Font Recommendations', restricted: !isPaid || isCreatorTier },
     { id: 'presets', name: 'Presets & Transitions', icon: Zap, description: 'Pro Editing Assets', restricted: (!isPro && !isEnterprise && !isAdmin) || isCreatorTier },
     { id: 'templates', name: 'Templates', icon: Layers, description: 'Pro Video & Music Templates', restricted: (!isPro && !isEnterprise && !isAdmin) || isCreatorTier },
-    { id: 'cover', name: 'Cover Art', icon: ImageIcon, description: 'AI Album Artwork Generator', restricted: !isPaid || isCreatorTier },
+    { id: 'cover', name: 'Cover Art', icon: ImageIcon, description: 'AI Album Artwork Generator', restricted: true, soon: true},
     { id: 'mastering', name: 'AI Mastering', icon: Sliders, description: 'Neural Audio Mastering', restricted: !isPaid },
     { id: 'lyrics', name: 'Lyrics Assistant', icon: Type, description: 'AI Songwriting & Lyrics', restricted: !isPaid },
-    { id: 'song', name: 'Song Generator', icon: Sparkles, description: 'Full AI Songs with Vocals', restricted: !isPaid },
-    { id: 'refinement', name: 'Video Refinement', icon: Video, description: 'AI Video Enhancement Studio', restricted: (!isPro && !isEnterprise && !isAdmin) || isCreatorTier, feature: 'VIDEO' },
-    { id: 'ai_jobs_fees', name: 'Neural Jobs & Fee Tracking', icon: Sliders, description: 'Track 5.5% AI sales platform royalty', restricted: !isPaid },
+    { id: 'song', name: 'Song Generator', icon: Sparkles, description: 'Full AI Songs with Vocals', restricted: true, soon: true},
+    { id: 'refinement', name: 'Video Refinement', icon: Video, description: 'AI Video Enhancement Studio', restricted: true, soon: true, feature: 'VIDEO' },
   ];
 
   const tools = allTools.filter(tool => {
@@ -117,7 +115,7 @@ export const AIToolsHub = () => {
             
             {tool.restricted && (
               <div className="absolute top-4 right-4">
-                <Lock size={16} className="text-zinc-600" />
+                {tool.soon ? <span className="text-[10px] font-bold uppercase tracking-widest text-zinc-400 border border-white/10 rounded-full px-2 py-1">Coming soon</span> : <Lock size={16} className="text-zinc-600" />}
               </div>
             )}
           </button>
@@ -142,7 +140,6 @@ export const AIToolsHub = () => {
             {activeTool === 'lyrics' && <LyricsAssistant />}
             {activeTool === 'song' && <SongGenerator />}
             {activeTool === 'refinement' && <VideoRefinementStudio />}
-            {activeTool === 'ai_jobs_fees' && <AiJobsFeeDashboard />}
           </motion.div>
         </AnimatePresence>
       </main>

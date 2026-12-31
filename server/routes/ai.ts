@@ -48,11 +48,7 @@ router.post('/refine-visual', authenticateToken, aiLimiter, async (req: AuthRequ
   if (!frame) throw new AppError('Frame image is required', 400);
 
   if (!config.REPLICATE_API_TOKEN) {
-    // Fallback for demo if no key
-    return res.json({ 
-      videoUrl: 'https://cdn.replicate.com/project/demo-video.mp4',
-      message: 'Demo mode: Replicate API token not configured' 
-    });
+    throw new AppError('Video refinement is not available yet', 503);
   }
 
   const replicate = new Replicate({

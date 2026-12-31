@@ -427,6 +427,7 @@ export async function runMigrations(): Promise<void> {
     await addColumnIfNotExists('payouts', 'stripe_transfer_id', 'TEXT');
     await addColumnIfNotExists('payouts', 'requested_at', 'DATETIME DEFAULT CURRENT_TIMESTAMP');
     await addColumnIfNotExists('payouts', 'method', 'TEXT');
+    await addColumnIfNotExists('users', 'founder', 'INTEGER DEFAULT 0');
     await addColumnIfNotExists('users', 'phone', 'TEXT');
     await addColumnIfNotExists('users', 'push_token', 'TEXT');
 
