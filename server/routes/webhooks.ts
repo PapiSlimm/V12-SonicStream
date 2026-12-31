@@ -8,6 +8,8 @@ import { eventBus, EVENTS } from '../services/EventBus.js';
 import { notify } from '../domains/social/notification.service.js';
 import { stripeWebhookErrors, paymentFailures } from '../monitoring.js';
 import { LedgerTransactionType } from '../types.js';
+import { applyDispute, applyRefund, getWallet, rememberPayment } from '../domains/finance/creator-wallet.service.js';
+import { PayoutService } from '../domains/finance/payout.service.js';
 
 /**
  * The ONLY Stripe webhook. Register exactly one endpoint in Stripe:
@@ -102,7 +104,19 @@ async function dispatch(event: any): Promise<void> {
     case 'payment_intent.payment_failed':
       return handlePaymentIntentFailed(obj);
     case 'account.updated':
-      return handleAccountUpdated(obj);
+      await PayoutService.saveAccountState(obj);
+      return;
+    case 'charge.refunded':
+      return applyRefund(obj);
+    case 'charge.dispute.created':
+    case 'charge.dispute.closed':
+      return applyDispute(obj);
+    case 'transfer.created':
+      if (isOurs(obj) && obj.metadata.payoutId) await PayoutService.complete(obj.metadata.payoutId, obj.id);
+      return;
+    case 'transfer.reversed':
+      if (isOurs(obj)) await PayoutService.transferReversed(obj);
+      return;
     default:
       console.log(`[StripeWebhook] Unhandled event: ${event.type}`);
   }
@@ -119,6 +133,8 @@ async function handleCheckoutPaid(session: any) {
     console.log(`[StripeWebhook] ${session.id} completed but not paid yet; waiting for the funds.`);
     return;
   }
+
+  await rememberPayment(session); // a refund or dispute names the payment, not the checkout
 
   const m = session.metadata;
   if (m.orderType === 'store_order') return fulfilStoreOrder(session);
@@ -152,7 +168,10 @@ async function fulfilStoreOrder(session: any) {
     `UPDATE bst_sales SET status = 'completed' WHERE stripe_session_id = ? AND status IN ('pending', 'expired', 'failed')`,
     [session.id]
   );
-  if ((r?.changes ?? 0) > 0) return;
+  if ((r?.changes ?? 0) > 0) {
+    for (const s of await db.all<any>('SELECT DISTINCT seller_id FROM bst_sales WHERE stripe_session_id = ? AND seller_id IS NOT NULL', [session.id])) await getWallet(String(s.sellerId));
+    return;
+  }
   const existing = await db.get('SELECT id FROM bst_sales WHERE stripe_session_id = ?', [session.id]);
   if (!existing) throw new Error(`Paid store order ${session.id} has no recorded sale rows`);
 }
@@ -167,11 +186,14 @@ async function fulfilTrackPurchase(session: any) {
   const gross = dollars(session);
   const rate = Number(session.metadata.commissionRate ?? 0.15);
   const platform = cents(gross * rate);
+  // /bandcamp/sell-direct is a Connect charge: Stripe has already paid the creator. Crediting the wallet too would pay twice.
+  const settlement = session.metadata.settlement === 'connect' || session.metadata.type === 'digital_sale' ? 'connect' : 'platform';
   await db.run(
-    `INSERT INTO bst_sales (product_id, seller_id, buyer_id, track_id, amount, seller_revenue, platform_revenue, stripe_session_id, status, quantity, commission_rate)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'completed', 1, ?)`,
-    [String(trackId), track?.userId ?? null, userId, Number(trackId), gross, cents(gross - platform), platform, session.id, rate]
+    `INSERT INTO bst_sales (product_id, seller_id, buyer_id, track_id, amount, seller_revenue, platform_revenue, stripe_session_id, status, quantity, commission_rate, settlement)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'completed', 1, ?, ?)`,
+    [String(trackId), track?.userId ?? null, userId, Number(trackId), gross, cents(gross - platform), platform, session.id, rate, settlement]
   );
+  if (track?.userId) await getWallet(String(track.userId));
   eventBus.emit(EVENTS.SALE_COMPLETED, { userId, targetId: trackId, targetType: 'TRACK', amount: gross });
   eventBus.emit(EVENTS.PAYMENT_SUCCEEDED, { session, userId, amount: gross });
 }
@@ -440,11 +462,6 @@ async function handlePaymentIntentFailed(pi: any) {
   await notify(pi.metadata.userId, 'payment_failed',
     `Your payment could not be processed: ${reason}. Please try again or update your payment method.`
   );
-}
-
-async function handleAccountUpdated(account: any) {
-  const enabled = account.details_submitted && account.payouts_enabled ? 1 : 0;
-  await db.run('UPDATE users SET payout_enabled = ? WHERE stripe_account_id = ?', [enabled, account.id]);
 }
 
 /** Stripe price id → tier. Null when it is not one of ours; never guess a paid tier. */

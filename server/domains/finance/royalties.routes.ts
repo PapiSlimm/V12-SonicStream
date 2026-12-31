@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticateToken } from '../identity/auth.js';
 import { LedgerService } from './ledger.service.js';
+import { getEntries, getWallet } from './creator-wallet.service.js';
 import { RoyaltyService } from './royalty.service.js';
 import { FinancialAIService } from './financial-ai.service.js';
 import { AppError } from '../../middleware/error.js';
@@ -12,8 +13,8 @@ const router = Router();
 
 // Get balance for user
 router.get('/balance', authenticateToken, async (req: any, res) => {
-  const balance = await LedgerService.getBalance(req.user.id);
-  res.json({ balance: balance.available, pending: balance.pending });
+  const w = await getWallet(String(req.user.id));
+  res.json({ balance: w.availableCents / 100, pending: w.pendingCents / 100, held: w.heldCents / 100 });
 });
 
 // Get AI financial features for user
@@ -25,8 +26,12 @@ router.get('/ai-features', authenticateToken, async (req: any, res) => {
 
 // Get ledger history
 router.get('/entries', authenticateToken, async (req: any, res) => {
-  const history = await LedgerService.getHistory(req.user.id);
-  res.json(history);
+  const now = Date.now();
+  const rows = await getEntries(String(req.user.id));
+  res.json(rows.map((e: any) => ({
+    id: e.id, type: e.kind, description: e.description, entryAmount: Number(e.amountCents) / 100,
+    createdAt: new Date(Number(e.createdAtMs)).toISOString(), status: Number(e.availableAtMs) > now ? 'clearing' : 'cleared',
+  })));
 });
 
 // Admin/Platform Dashboard Stats

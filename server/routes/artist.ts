@@ -1,11 +1,12 @@
 import { Router } from 'express';
-import { randomUUID } from 'crypto';
 import { all, get, run, transaction } from '../db.js';
 import { requireSiteStudio } from '../middleware/siteStudio.js';
 import { authenticateToken, AuthRequest, requireArtist } from '../domains/identity/auth.js';
 import { ArtistAnalytics, RoyaltyStatement } from '../types.js';
 import { notifyAdmins } from '../domains/social/notification.service.js';
 import { AppError } from '../middleware/error.js';
+import { getWallet } from '../domains/finance/creator-wallet.service.js';
+import { PayoutService, toCents } from '../domains/finance/payout.service.js';
 
 const router = Router();
 
@@ -102,35 +103,24 @@ router.get('/analytics', authenticateToken, requireArtist, async (req: AuthReque
 });
 
 router.get('/earnings', authenticateToken, requireArtist, async (req: AuthRequest, res) => {
-  const user = await get<{balance: number, payoutThreshold: number, autoPayout: number}>('SELECT balance, payout_threshold, auto_payout FROM users WHERE id = ?', [req.user?.id]);
-  const royalties = await all<RoyaltyStatement>('SELECT * FROM royalty_statements WHERE user_id = ? ORDER BY created_at DESC', [req.user?.id]);
-  const payouts = await all<any>('SELECT * FROM payouts WHERE user_id = ? ORDER BY requested_at DESC', [req.user?.id]);
-  
+  const id = String(req.user!.id);
+  // users.auto_payout never existed on Postgres; reading it made this page fail for every artist.
+  const user = await get<{payoutThreshold: number}>('SELECT payout_threshold FROM users WHERE id = ?', [id]);
+  const royalties = await all<RoyaltyStatement>('SELECT * FROM royalty_statements WHERE user_id = ? ORDER BY created_at DESC', [id]);
+  const wallet = await getWallet(id);
   res.json({
-    balance: user?.balance || 0,
+    balance: wallet.availableCents / 100,
+    pending: wallet.pendingCents / 100,
     threshold: user?.payoutThreshold || 50,
-    autoPayout: !!user?.autoPayout,
+    autoPayout: false,
     royalties,
-    payouts
+    payouts: await PayoutService.list(id),
   });
 });
 
 router.post('/withdraw', authenticateToken, requireArtist, async (req: AuthRequest, res) => {
-  const amount = Number(req.body.amount);
-  if (!(amount >= 10)) throw new AppError('Minimum payout amount is $10', 400);
-
-  const id = `pay_${randomUUID()}`;
-  await transaction(async (tx: any) => {
-    // The balance test is inside the UPDATE, so two requests at once cannot both spend the same money.
-    const held = await tx.run('UPDATE users SET balance = balance - ? WHERE id = ? AND balance >= ?', [amount, req.user!.id, amount]);
-    if (!held.changes) throw new AppError('Insufficient balance', 400);
-    await tx.run("INSERT INTO payouts (id, user_id, amount, method, status) VALUES (?, ?, ?, ?, 'pending')", [id, req.user!.id, amount, req.body.method ?? null]);
-  });
-
-  // Notify admins
-  await notifyAdmins('payout_request', `New payout request: $${amount} from ${req.user?.name}`);
-
-  res.json({ success: true, payoutId: id });
+  const p = await PayoutService.request(String(req.user!.id), toCents(req.body.amount), { requestKey: req.get('idempotency-key') || undefined });
+  res.json({ success: true, payoutId: p.id, status: p.status });
 });
 
 router.get('/availability', authenticateToken, requireArtist, async (req: AuthRequest, res) => {

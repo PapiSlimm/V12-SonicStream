@@ -72,6 +72,7 @@ router.post('/sell-direct', authenticateToken, async (req: AuthRequest, res) => 
       trackId: trackId.toString(), 
       userId: req.user!.id,
       type: 'digital_sale',
+      settlement: 'connect',
       commissionRate: '0.15',
       app: STRIPE_APP_TAG
     }

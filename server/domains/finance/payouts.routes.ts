@@ -1,52 +1,26 @@
 import { Router } from 'express';
-import { authenticateToken, AuthRequest } from '../identity/auth.js';
-import { randomUUID } from 'crypto';
-import { all, get, transaction } from '../../db.js';
-import { AppError } from '../../middleware/error.js';
 import { z } from 'zod';
+import { authenticateToken, AuthRequest } from '../identity/auth.js';
+import { PayoutService, toCents } from './payout.service.js';
 
 const router = Router();
+router.use(authenticateToken);
+const uid = (req: AuthRequest) => String(req.user!.id);
 
-const payoutSchema = z.object({
-  amount: z.number().positive(),
-  method: z.string().min(1),
+const list = async (req: AuthRequest, res: any) => res.json(await PayoutService.list(uid(req)));
+router.get('/', list);
+router.get('/history', list);
+
+/** Everything the Revenue page needs: balances in cents, whether payouts are on, and the Connect state. */
+router.get('/summary', async (req: AuthRequest, res) => { res.json(await PayoutService.summary(uid(req))); });
+
+router.post('/request', async (req: AuthRequest, res) => {
+  const { amount } = z.object({ amount: z.number().positive() }).parse(req.body);
+  const p = await PayoutService.request(uid(req), toCents(amount), { requestKey: req.get('idempotency-key') || undefined });
+  res.json({ id: p.id, status: p.status, amount: p.amountCents / 100, amountCents: p.amountCents });
 });
 
-router.get('/', authenticateToken, async (req: AuthRequest, res) => {
-  const payouts = await all('SELECT * FROM payouts WHERE user_id = ? ORDER BY created_at DESC', [req.user?.id]);
-  res.json(payouts);
-});
-
-// 2026-09-21: the PayoutDashboard component calls /history — same data, second path.
-router.get('/history', authenticateToken, async (req: AuthRequest, res) => {
-  const payouts = await all('SELECT * FROM payouts WHERE user_id = ? ORDER BY created_at DESC', [req.user?.id]);
-  res.json(payouts);
-});
-
-router.post('/request', authenticateToken, async (req: AuthRequest, res) => {
-  const validated = payoutSchema.parse(req.body);
-  const { amount } = validated;
-
-  const user = await get<{ balance: number; payoutThreshold: number }>('SELECT balance, payout_threshold FROM users WHERE id = ?', [req.user?.id]);
-  if (!user) throw new AppError('User not found', 404);
-  
-  if (user.balance < amount) {
-    throw new AppError('Insufficient balance', 400);
-  }
-
-  if (amount < (user.payoutThreshold || 10)) {
-    throw new AppError(`Minimum payout amount is $${user.payoutThreshold || 10}`, 400);
-  }
-
-  const id = `pay_${randomUUID()}`;
-  await transaction(async (tx: any) => {
-    // The balance test is inside the UPDATE, so two requests at once cannot both spend the same money.
-    const held = await tx.run('UPDATE users SET balance = balance - ? WHERE id = ? AND balance >= ?', [amount, req.user!.id, amount]);
-    if (!held.changes) throw new AppError('Insufficient balance', 400);
-    await tx.run("INSERT INTO payouts (id, user_id, amount, status) VALUES (?, ?, ?, 'pending')", [id, req.user!.id, amount]);
-  });
-
-  res.json({ id, status: 'pending', amount });
-});
+router.post('/connect', async (req: AuthRequest, res) => { res.json({ url: await PayoutService.startOnboarding(uid(req)) }); });
+router.post('/connect/dashboard', async (req: AuthRequest, res) => { res.json({ url: await PayoutService.dashboardLink(uid(req)) }); });
 
 export default router;

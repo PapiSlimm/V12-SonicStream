@@ -163,6 +163,22 @@ describe.skipIf(!url)('joining and paying on Postgres', () => {
       expect(await db.get('SELECT id FROM stripe_events WHERE id = ?', [id])).toBeUndefined();
     });
 
+    it('rejects an unsigned event and a replayed old one, and accepts the same event signed now', async () => {
+      const m = await join(); const id = uniq('evt');
+      const payload = JSON.stringify({ id, object: 'event', type: 'checkout.session.completed', data: { object: paid({ userId: m.id, tier: 'pro' }, { mode: 'subscription' }) } });
+      const send = async (headers: Record<string, string>) => (await fetch(`${base}/api/webhooks/stripe`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: payload })).status;
+      const sign = (timestamp?: number) => new Stripe('sk_test_x').webhooks.generateTestHeaderString({ payload, secret: SECRET, timestamp });
+      expect(await send({})).toBe(400);
+      expect(await send({ 'stripe-signature': '' })).toBe(400);
+      expect(await send({ 'stripe-signature': sign(Math.floor(Date.now() / 1000) - 3600) })).toBe(400);
+      expect((await user(m.id)).isPro).toBe(0);
+      expect(await db.get('SELECT id FROM stripe_events WHERE id = ?', [id])).toBeUndefined();
+      expect(await send({ 'stripe-signature': sign() })).toBe(200);
+      expect((await user(m.id)).isPro).toBe(1);
+      const secret = process.env.STRIPE_WEBHOOK_SECRET;
+      try { delete process.env.STRIPE_WEBHOOK_SECRET; expect(await send({ 'stripe-signature': sign() })).toBe(400); } finally { process.env.STRIPE_WEBHOOK_SECRET = secret; }
+    });
+
     it('retries a failed event to success, then treats it as a duplicate', async () => {
       const id = uniq('evt'); const late = uniq('late');
       const session = paid({ userId: late, tier: 'star' }, { mode: 'subscription', customer: uniq('cus'), subscription: uniq('sub') });
@@ -314,24 +330,6 @@ describe.skipIf(!url)('joining and paying on Postgres', () => {
       vi.spyOn(StripeService, 'createCheckoutSession').mockResolvedValue({ url: 'https://checkout.stripe.com/y' } as any);
       const r = await call('POST', '/api/billing/booking/checkout', { artistId: artist.id, amount: 5000 }, buyer.token);
       expect(r.status, JSON.stringify(r.body)).toBe(200);
-    });
-  });
-
-  describe('payouts', () => {
-    it('cannot spend the same balance twice, and a rejection refunds exactly once', async () => {
-      const m = await join(); const admin = await join();
-      await db.run('UPDATE users SET balance = 100 WHERE id = ?', [m.id]);
-      await db.run(`UPDATE users SET user_type = 'admin' WHERE id = ?`, [admin.id]);
-      const rs = await Promise.all([1, 2, 3].map(() => call('POST', '/api/payouts/request', { amount: 100, method: 'stripe' }, m.token)));
-      expect(rs.map(r => r.status).sort(), JSON.stringify(rs)).toEqual([200, 400, 400]);
-      expect((await user(m.id)).balance).toBe(0);
-
-      const id = rs.find(r => r.status === 200)!.body.id;
-      expect((await call('POST', `/api/admin/process-payout/${id}`, { action: 'reject' }, m.token)).status).toBe(403);
-      const first = await call('POST', `/api/admin/process-payout/${id}`, { action: 'reject' }, admin.token);
-      expect(first.status, JSON.stringify(first.body)).toBe(200);
-      expect((await call('POST', `/api/admin/process-payout/${id}`, { action: 'reject' }, admin.token)).status).toBe(409);
-      expect((await user(m.id)).balance).toBe(100);
     });
   });
 

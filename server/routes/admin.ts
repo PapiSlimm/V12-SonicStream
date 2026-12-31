@@ -1,9 +1,10 @@
 import { Router } from 'express';
-import { all, get, run, transaction } from '../db.js';
+import { all, get, run } from '../db.js';
 import { authenticateAdmin } from '../domains/identity/auth.js';
-import { Track, User, Payout, Booking } from '../types.js';
+import { Track, User, Booking } from '../types.js';
 import { notify } from '../domains/social/notification.service.js';
 import { AuditService } from '../services/AuditService.js';
+import { PayoutService } from '../domains/finance/payout.service.js';
 import { readPolicy } from '../governance/release-gate.js';
 import { addFFmpegJob } from '../jobs.js';
 import { getWritablePath } from '../utils/storage.js';
@@ -75,45 +76,40 @@ router.post('/confirm-booking/:id', async (req, res) => {
   res.json({ success: true });
 });
 
-router.get('/payout-requests', async (req, res) => {
-  const payouts = await all<Payout>("SELECT * FROM payouts WHERE status = 'pending'");
-  res.json(payouts);
+router.get('/payout-requests', async (_req, res) => {
+  const rows = await all<any>(
+    `SELECT p.*, u.name AS user_name, u.email FROM payouts p LEFT JOIN users u ON u.id = p.user_id
+     WHERE p.status IN ('pending', 'fraud_review_hold', 'processing') ORDER BY p.created_at`);
+  res.json(rows.map(p => ({ ...p, amountCents: p.amountCents != null ? Number(p.amountCents) : Math.round(Number(p.amount) * 100), oldRequest: p.amountCents == null, requestedAt: p.requestedAt ?? p.createdAt })));
 });
 
+/** complete = send the money through Stripe. reject = return it to the creator's balance. */
 router.post('/process-payout/:id', async (req, res) => {
-  const { action } = req.body; // 'complete' or 'reject'
-  const status = action === 'complete' ? 'completed' : 'failed';
-  
-  const payout = await get<any>('SELECT * FROM payouts WHERE id = ?', [req.params.id]);
-  if (!payout) {
-    return res.status(404).json({ error: 'Payout request not found.' });
-  }
-
-  if (action !== 'complete' && action !== 'reject') {
-    return res.status(400).json({ error: "action must be 'complete' or 'reject'" });
-  }
-
-  // Requesting a payout holds the money by taking it off users.balance, so a rejection puts it back there.
-  // Matching on 'pending' means a double click cannot refund twice.
-  const settled = await transaction(async (tx: any) => {
-    const r = await tx.run("UPDATE payouts SET status = ? WHERE id = ? AND status = 'pending'", [status, req.params.id]);
-    if (!r.changes) return false;
-    if (action === 'reject') {
-      await tx.run('UPDATE users SET balance = balance + ? WHERE id = ?', [payout.amount, payout.userId]);
-    }
-    return true;
-  });
-  if (!settled) return res.status(409).json({ error: 'This payout was already processed.' });
+  const { action, externalReference } = req.body;
+  if (action !== 'complete' && action !== 'reject') return res.status(400).json({ error: "action must be 'complete' or 'reject'" });
+  const id = req.params.id, admin = String((req as any).user?.id ?? 'admin_system');
+  const payout = await get<any>('SELECT * FROM payouts WHERE id = ?', [id]);
+  if (!payout) return res.status(404).json({ error: 'Payout request not found.' });
 
   if (action === 'reject') {
-    await AuditService.log('admin_system', 'payout_reject', 'payout', req.params.id, { amount: payout.amount });
-    await notify(payout.userId, 'payout_failed', `Your payout request of $${payout.amount} was rejected and the money is back in your balance.`);
-  } else {
-    await AuditService.log('admin_system', 'payout_approve', 'payout', req.params.id, { amount: payout.amount });
-    await notify(payout.userId, 'payout_paid', `Your payout request of $${payout.amount} has been processed and paid.`);
+    await PayoutService.reject(id);
+    await AuditService.log(admin, 'payout_reject', 'payout', id, { amount: payout.amount });
+    await notify(payout.userId, 'payout_failed', `Your payout request of $${Number(payout.amount).toFixed(2)} was rejected and the money is back in your balance.`);
+    return res.json({ success: true, status: 'failed' });
   }
 
-  res.json({ success: true, status });
+  if (payout.amountCents == null) {
+    // Requested before payouts went through Stripe. This used to tell the creator they were paid when nothing had been sent.
+    if (!externalReference) return res.status(409).json({ error: 'This is an old request that SonicStream cannot send. Pay it yourself, then enter the payment reference, or reject it.' });
+    const r = await run("UPDATE payouts SET status = 'completed', external_reference = ? WHERE id = ? AND status IN ('pending', 'fraud_review_hold')", [String(externalReference).slice(0, 200), id]);
+    if (!r.changes) return res.status(409).json({ error: 'This payout was already processed.' });
+    await AuditService.log(admin, 'payout_approve', 'payout', id, { amount: payout.amount, externalReference });
+    return res.json({ success: true, status: 'completed' });
+  }
+
+  const status = await PayoutService.approve(id);
+  await AuditService.log(admin, 'payout_approve', 'payout', id, { amount: payout.amount, status });
+  res.json({ success: status !== 'failed', status });
 });
 
 router.get('/users', async (req, res) => {

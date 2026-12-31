@@ -1,11 +1,9 @@
 import { db } from '../../db.js';
 import { LedgerService } from './ledger.service.js';
-import { FraudService } from '../../services/FraudService.js';
 import { FinancialAIService } from './financial-ai.service.js';
 import { IdempotencyService } from '../../services/IdempotencyService.js';
 import { eventBus, EVENTS } from '../../services/EventBus.js';
 import { LedgerTransactionType } from '../../types.js';
-import { AppError } from '../../middleware/error.js';
 
 export class BillingService {
   /**
@@ -63,56 +61,4 @@ export class BillingService {
       return { status: 'completed' };
     });
   }
-
-  /**
-   * Initiates a Payout
-   */
-  static async initiatePayout(userId: string, amount: number) {
-    const user = await db.get('SELECT id, tenant_id, stripe_account_id FROM users WHERE id = ?', [userId]);
-    if (!user) throw new AppError('User not found', 404);
-
-    const tenantId = user.tenantId || 'default';
-
-    // 1. Sync & Get AI Decision
-    await FinancialAIService.syncUserFeatures(userId);
-    const aiDecision = await FinancialAIService.evaluatePayout(userId);
-
-    if (aiDecision.decision === 'BLOCK') {
-       await FraudService.logFraudSignal(userId, tenantId, 'AI_BLOCK', 100, { amount, reason: aiDecision.reason });
-       throw new AppError(`Payout blocked by AI intelligence system: ${aiDecision.reason}`, 403);
-    }
-
-    // 2. Balance Check
-    const balance = await LedgerService.getBalance(userId);
-    if (balance.available < amount) {
-      throw new AppError('Insufficient available funds', 400);
-    }
-
-    // 3. Balanced Transaction
-    const transactionId = await LedgerService.createBalancedTransaction({
-      tenantId,
-      type: LedgerTransactionType.PAYOUT,
-      description: `Direct Payout (AI Strategy: ${aiDecision.decision}, Delay: ${aiDecision.delayDays}d)`,
-      entries: [
-        { accountType: 'USER', userId, amount: -amount },
-        { accountType: 'PROCESSOR', amount: amount }
-      ]
-    });
-
-    // 4. Emit Event with Payout Strategy
-    eventBus.emit(EVENTS.PAYOUT_CREATED, { 
-      userId, 
-      amount, 
-      transactionId, 
-      aiDecision 
-    });
-    
-    return { 
-      transactionId, 
-      status: aiDecision.decision === 'HOLD' ? 'pending_review' : 'initiated',
-      aiReason: aiDecision.reason,
-      payoutDelay: aiDecision.delayDays
-    };
-  }
 }
-

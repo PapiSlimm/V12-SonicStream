@@ -16,9 +16,9 @@ export const adminApi = {
     });
   },
   getPayoutRequests: () => apiFetch<Payout[]>('/api/admin/payout-requests'),
-  processPayout: (id: string, action: 'complete' | 'reject') => apiFetch<{ success: boolean }>(`/api/admin/process-payout/${id}`, {
+  processPayout: (id: string, action: 'complete' | 'reject', externalReference?: string) => apiFetch<{ success: boolean; status: string }>(`/api/admin/process-payout/${id}`, {
     method: 'POST',
-    ...json({ action })
+    ...json({ action, externalReference })
   }),
   getUsers: async () => {
     return apiFetch<User[]>('/api/admin/users');

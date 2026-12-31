@@ -304,8 +304,8 @@ router.post('/sales/checkout', authenticateToken, async (req: AuthRequest, res) 
     const platformUsd = Math.round(grossUsd * r.rate * 100) / 100;
     const sellerUsd = Math.round((grossUsd - platformUsd) * 100) / 100;
     await run(
-      `INSERT INTO bst_sales (product_id, seller_id, buyer_id, track_id, amount, seller_revenue, platform_revenue, stripe_session_id, status, quantity, commission_rate)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
+      `INSERT INTO bst_sales (product_id, seller_id, buyer_id, track_id, amount, seller_revenue, platform_revenue, stripe_session_id, status, quantity, commission_rate, settlement)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, 'platform')`,
       [r.productId, r.sellerId, uid(req), r.trackId, grossUsd, sellerUsd, platformUsd, session.id, r.qty, r.rate]
     );
   }

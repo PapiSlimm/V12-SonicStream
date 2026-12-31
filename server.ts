@@ -74,6 +74,7 @@ import marketingRouter from './server/routes/marketing.js';
 import artistRouter from './server/routes/artist.js';
 import searchRouter from './server/routes/search.js';
 import payoutsRouter from './server/domains/finance/payouts.routes.js';
+import { PayoutService } from './server/domains/finance/payout.service.js';
 import recommendationsRouter from './server/routes/recommendations.js';
 import aiPlaylistRouter from './server/routes/ai-playlist.js';
 import bandcampRouter from './server/routes/bandcamp.js';
@@ -1418,6 +1419,8 @@ async function startServer(): Promise<void> {
   httpServer.listen(PORT, '0.0.0.0', () => {
     void StripeService.logStartupCheck(config.APP_URL);
     void logEcosystemCheck();
+    // Finish payouts a timeout or a restart left half-way. Does nothing while payouts are off.
+    setInterval(() => void PayoutService.reconcile().catch(e => console.error('[payouts] reconcile failed:', e?.message)), 600_000).unref();
     void logMailCheck();
     void logClaudeCheck();
     logger.info(`Server listening on port ${PORT} [${config.NODE_ENV}] (Active Role: "${role}")`);

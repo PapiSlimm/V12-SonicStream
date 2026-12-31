@@ -1648,6 +1648,26 @@ export async function runMigrations(): Promise<void> {
   await execEach(`CREATE TABLE IF NOT EXISTS ecosystem_inbox (
       id TEXT PRIMARY KEY, source TEXT NOT NULL, event_type TEXT NOT NULL, payload_json TEXT NOT NULL, received_at TEXT NOT NULL)`).catch((e:any) => console.error("[MigrationService] block #64c failed:", e?.message));
 
+  // ── Block #65 (2026-12-31): creator wallet and Connect payouts ──────────
+  // Whole cents and epoch milliseconds, so the arithmetic is exact and identical on both engines.
+  const b65 = (sql: string) => execEach(sql).catch((e:any) => console.error("[MigrationService] block #65 failed:", e?.message));
+  await b65(`CREATE TABLE IF NOT EXISTS creator_wallet_entries (
+      id TEXT PRIMARY KEY, user_id TEXT NOT NULL, kind TEXT NOT NULL, amount_cents BIGINT NOT NULL, available_at_ms BIGINT NOT NULL,
+      description TEXT, session_id TEXT, parent_id TEXT, created_at_ms BIGINT NOT NULL)`);
+  await b65(`CREATE INDEX IF NOT EXISTS idx_wallet_user ON creator_wallet_entries(user_id, created_at_ms)`);
+  await b65(`CREATE INDEX IF NOT EXISTS idx_wallet_session ON creator_wallet_entries(session_id)`);
+  await b65(`CREATE INDEX IF NOT EXISTS idx_wallet_parent ON creator_wallet_entries(parent_id)`);
+  await b65(`CREATE TABLE IF NOT EXISTS creator_payments (
+      payment_intent TEXT PRIMARY KEY, session_id TEXT NOT NULL, gross_cents BIGINT NOT NULL, created_at_ms BIGINT NOT NULL)`);
+  // method and requested_at are added near the top too, but on a new database that runs before this table exists.
+  for (const col of ['method TEXT', 'requested_at TIMESTAMP', 'amount_cents BIGINT', 'stripe_account_id TEXT', 'request_key TEXT', 'attempt INTEGER', 'attempted_at_ms BIGINT', 'processed_at_ms BIGINT', 'last_error TEXT', 'external_reference TEXT'])
+    await execEach(`ALTER TABLE payouts ADD COLUMN ${col}`).catch(() => { /* already there */ });
+  await b65(`CREATE UNIQUE INDEX IF NOT EXISTS uq_payouts_request_key ON payouts(request_key)`);
+  await execEach(`ALTER TABLE bst_sales ADD COLUMN settlement TEXT`).catch(() => { /* already there */ });
+  // Old sales never recorded how they were settled. If the seller has a Stripe account, Stripe may already have
+  // paid them, so those wait for a person ('review'); every other old sale was kept by the platform and is owed.
+  await b65(`UPDATE bst_sales SET settlement = CASE WHEN seller_id IN (SELECT id FROM users WHERE stripe_account_id IS NOT NULL) THEN 'review' ELSE 'platform' END WHERE settlement IS NULL`);
+
   // Site Studio (Site Builder) schema — creates its tables and fails the
   // migration if ownership or uniqueness cannot be certified (W1).
   await migrateSiteStudio();
@@ -1730,7 +1750,7 @@ async function migrateMoneyColumnsToNumeric(): Promise<void> {
   console.log(`[MigrationService] Money conversion complete: ${converted} converted, ${skipped} skipped, ${failed} failed.`);
 }
 
-const CRITICAL_TABLES = ['users', 'ledger_transactions', 'ledger_entries', 'stripe_events'];
+const CRITICAL_TABLES = ['users', 'ledger_transactions', 'ledger_entries', 'stripe_events', 'creator_wallet_entries', 'creator_payments'];
 
 /**
  * Verifies the non-negotiable tables exist and are queryable after migrations.

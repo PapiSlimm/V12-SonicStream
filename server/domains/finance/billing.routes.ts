@@ -4,6 +4,7 @@ import { run, get, sqlSince } from '../../db.js';
 import { AppError } from '../../middleware/error.js';
 import { config } from '../../config.js';
 import { StripeService } from './stripe.service.js';
+import { PayoutService } from './payout.service.js';
 import { DynamicPricingService, PricingContext } from './dynamic-pricing.service.js';
 
 const router = Router();
@@ -193,27 +194,9 @@ router.get('/portal', authenticateToken, openPortal);
 
 // ── 5. Stripe Connect onboarding ──────────────────────────────────────────────
 
+// Kept for older callers; the payouts router owns this now.
 router.post('/connect', authenticateToken, async (req: AuthRequest, res) => {
-  const userId = req.user!.id;
-  const user = await get<any>('SELECT email, stripe_account_id FROM users WHERE id = ?', [userId]);
-
-  let accountId = user?.stripeAccountId;
-  if (!accountId) {
-    const account = await StripeService.createConnectAccount(userId, user.email);
-    accountId = account.id;
-    await run('UPDATE users SET stripe_account_id = ? WHERE id = ?', [accountId, userId]);
-  }
-
-  const { url } = await StripeService.createOnboardingLink(accountId, 'dashboard/payouts');
-  res.json({ url });
-});
-
-router.get('/connect-refresh', authenticateToken, async (req: AuthRequest, res) => {
-  const userId = req.user!.id;
-  const user = await get<any>('SELECT stripe_account_id FROM users WHERE id = ?', [userId]);
-  if (!user?.stripeAccountId) throw new AppError('Connect account not found', 404);
-  const { url } = await StripeService.createOnboardingLink(user.stripeAccountId, 'dashboard/payouts');
-  res.redirect(url);
+  res.json({ url: await PayoutService.startOnboarding(String(req.user!.id)) });
 });
 
 export default router;

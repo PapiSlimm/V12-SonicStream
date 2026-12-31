@@ -3,8 +3,8 @@ import { all, get, run } from '../db.js';
 import { authenticateToken, authenticateAdmin, AuthRequest } from '../domains/identity/auth.js';
 import { AppError } from '../middleware/error.js';
 import { AuditService } from '../services/AuditService.js';
-import { LedgerService } from '../domains/finance/ledger.service.js';
-import { LedgerTransactionType } from '../types.js';
+import { getWallet } from '../domains/finance/creator-wallet.service.js';
+import { PayoutService, toCents } from '../domains/finance/payout.service.js';
 import { FraudService } from '../services/FraudService.js';
 
 const router = Router();
@@ -384,59 +384,20 @@ router.post('/vendor/payouts', authenticateToken, async (req: AuthRequest, res) 
     throw new AppError('Invalid payout amount', 400);
   }
 
-  // Pre-payout Fraud Analysis
-  const fraudSignals = await FraudService.analyzeUser(
-    userId,
-    req.user!.tenantId || 'default',
-    req.ip,
-    req.headers['user-agent'] || 'unknown'
-  );
+  // If the check itself breaks (some of its tables do not exist on Postgres), a person reviews the request instead.
+  const fraudSignals = await FraudService.analyzeUser(userId, req.user!.tenantId || 'default', req.ip, req.headers['user-agent'] || 'unknown')
+    .catch((e: any) => { console.error('[payouts] fraud check failed, holding for review:', e?.message); return { isFlagged: true, riskScore: 0, reasons: ['check unavailable'] }; });
 
   if (fraudSignals.isFlagged && fraudSignals.riskScore >= 70) {
     throw new AppError(`Payout Request Blocked: High fraud vulnerability scorecard block thresholds triggered. Score: ${fraudSignals.riskScore}. (Reasons: ${fraudSignals.reasons.join(', ')})`, 403);
   }
 
-  // Securely enforce Double-Entry Ledger available balance verification
-  const balance = await LedgerService.getBalance(userId);
-  if (balance.available < amount) {
-    throw new AppError(`Insufficient available funds. Your current available ledger balance is $${balance.available}.`, 400);
-  }
-
   const isHold = fraudSignals.isFlagged || fraudSignals.riskScore >= 40;
-  const payoutStatus = isHold ? 'fraud_review_hold' : 'pending';
-
-  // Create Payout request with Stripe connect channel default
-  await run(
-    'INSERT INTO payouts (user_id, amount, method, status) VALUES (?, ?, ?, ?)',
-    [userId, amount, 'stripe', payoutStatus]
-  );
-
-  // Commit Double-Entry Bookkeeping deduction in ledger if payout was not immediately held for fraud review
-  if (payoutStatus !== 'fraud_review_hold') {
-    await LedgerService.createBalancedTransaction({
-      tenantId: req.user!.tenantId || 'default',
-      type: LedgerTransactionType.PAYOUT,
-      description: `Marketplace Vendor Payout Request: $${amount}`,
-      entries: [
-        { accountType: 'USER', userId, amount: -amount }, // Debit
-        { accountType: 'PROCESSOR', amount } // Credit to Processor for payout transit
-      ]
-    });
-  }
-
-  await AuditService.log(userId, 'payout_request', 'payout', userId, { 
-    amountCents: amount * 100, 
-    status: payoutStatus,
-    riskScore: fraudSignals.riskScore 
-  });
-
+  const p = await PayoutService.request(userId, toCents(amount), { fraudHold: isHold, requestKey: req.get('idempotency-key') || undefined });
+  await AuditService.log(userId, 'payout_request', 'payout', p.id, { amountCents: p.amountCents, status: p.status, riskScore: fraudSignals.riskScore });
   res.json({
-    success: true,
-    status: payoutStatus,
-    message: isHold
-      ? `Vendor payout of $${amount} submitted but held in 'fraud_review_hold' due to alert signals. Available ledger unchanged.`
-      : `Vendor payout of $${amount} requested successfully! Available ledger updated.`,
-    availableBalance: isHold ? balance.available : balance.available - amount
+    success: true, id: p.id, status: p.status, availableBalance: (await getWallet(userId)).availableCents / 100,
+    message: isHold ? 'Your withdrawal was received and needs a quick review before it is sent.' : 'Your withdrawal was requested.',
   });
 });
 

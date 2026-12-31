@@ -433,9 +433,12 @@ export interface Payout {
   id: string;
   userId: string;
   amountCents: number;
-  status: 'pending' | 'processing' | 'completed' | 'failed';
+  status: 'pending' | 'processing' | 'completed' | 'failed' | 'reversed' | 'fraud_review_hold';
   method: string;
   requestedAt: ISODateString;
+  userName?: string;
+  email?: string;
+  oldRequest?: boolean;
 }
 
 export interface SupportTicket {

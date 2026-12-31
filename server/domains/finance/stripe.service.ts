@@ -11,6 +11,7 @@ export const STRIPE_WEBHOOK_EVENTS = [
   'checkout.session.async_payment_failed', 'checkout.session.expired',
   'customer.subscription.created', 'customer.subscription.updated', 'customer.subscription.deleted',
   'invoice.payment_succeeded', 'invoice.payment_failed', 'payment_intent.payment_failed', 'account.updated',
+  'charge.refunded', 'charge.dispute.created', 'charge.dispute.closed', 'transfer.created', 'transfer.reversed',
 ];
 
 export class StripeService {
@@ -213,18 +214,35 @@ export class StripeService {
     }
   }
 
-  /** Initiate a payout transfer to a connected account. */
+  /** Move a creator's money to their connected account. A repeat with the same key returns the same transfer. */
   static async createTransfer(params: {
-    amount: number;
-    destination: string;
-    description: string;
+    amount: number; destination: string; description: string;
+    transferGroup: string; metadata: Record<string, string>; idempotencyKey: string;
   }): Promise<Stripe.Transfer> {
     return this.getStripe().transfers.create({
       amount: params.amount,
       currency: 'usd',
       destination: params.destination,
       description: params.description,
-    });
+      transfer_group: params.transferGroup,
+      metadata: { ...params.metadata, app: STRIPE_APP_TAG },
+    }, { idempotencyKey: params.idempotencyKey });
+  }
+
+  static async findTransfer(transferGroup: string): Promise<Stripe.Transfer | null> {
+    return (await this.getStripe().transfers.list({ transfer_group: transferGroup, limit: 1 })).data[0] ?? null;
+  }
+
+  static async findSessionByPaymentIntent(paymentIntent: string): Promise<Stripe.Checkout.Session | null> {
+    return (await this.getStripe().checkout.sessions.list({ payment_intent: paymentIntent, limit: 1 })).data[0] ?? null;
+  }
+
+  static async retrieveAccount(accountId: string): Promise<Stripe.Account> {
+    return this.getStripe().accounts.retrieve(accountId);
+  }
+
+  static async createLoginLink(accountId: string): Promise<Stripe.LoginLink> {
+    return this.getStripe().accounts.createLoginLink(accountId);
   }
 
   /** Create a Stripe Connect Express account for an artist payout profile. */
@@ -236,7 +254,8 @@ export class StripeService {
         transfers:    { requested: true },
         card_payments: { requested: true },
       },
-    });
+      metadata: { userId, app: STRIPE_APP_TAG },
+    }, { idempotencyKey: `sonicstream_connect_${userId}` });
   }
 
   /** Generate an onboarding link for a Connect account. */
