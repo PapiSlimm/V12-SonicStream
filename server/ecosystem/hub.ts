@@ -6,6 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { buildSignedWebhook } from './webhooks.js';
 import { sendToV12OS } from './v12os.js';
+import { sendToSonicWave } from './sonicwave.js';
 
 export async function sendToHub(
   type: string, data: Record<string, unknown> = {}, env: NodeJS.ProcessEnv = process.env,
@@ -26,9 +27,9 @@ export async function sendToHub(
   }
 }
 
-const LINKS = [['V12 Multimedia', sendToHub], ['V12 OS', sendToV12OS]] as const;
+const LINKS = [['V12 Multimedia', sendToHub], ['V12 OS', sendToV12OS], ['SonicWave', sendToSonicWave]] as const;
 
-/** Fire and forget to both: a peer being down must never slow or break a sign-up or a payment. */
+/** Fire and forget to all of them: a peer being down must never slow or break a sign-up or a payment. */
 export function notifyEcosystem(type: string, data?: Record<string, unknown>): void {
   for (const [name, send] of LINKS) {
     void send(type, data).then(r => {

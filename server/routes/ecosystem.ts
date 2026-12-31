@@ -23,6 +23,7 @@ import { Router, type Request, type Response, type NextFunction } from 'express'
 import { verifyServiceToken, signServiceToken, EcosystemAuthError, httpStatusFor, type ServiceClaims } from '../ecosystem/bus.js';
 import { verifyWebhook, WebhookError, SIGNATURE_HEADER } from '../ecosystem/webhooks.js';
 import { rejectReason } from '../ecosystem/v12os.js';
+import { SONICWAVE_STUDIO, sonicWaveLink } from '../ecosystem/sonicwave.js';
 import { authenticateToken, type AuthRequest } from '../domains/identity/auth.js';
 import { JWTService } from '../domains/identity/jwt.service.js';
 import { notify } from '../domains/social/notification.service.js';
@@ -82,16 +83,18 @@ function requireServiceToken(scope: string) {
 
 /** Signed webhook receiver. Mounted BEFORE express.json in server.ts — the signature is over raw bytes. */
 export async function ecosystemWebhookHandler(req: Request, res: Response) {
-  const secret = resolvePeer(SELF_ID).webhookSecret;
+  const raw = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : String(req.body ?? '');
+  let event: any = {};
+  try { event = JSON.parse(raw); } catch { /* non-JSON allowed */ }
+  // SonicWave has a key of its own, so its messages prove they are from SonicWave and nobody else. The claimed source
+  // only picks which key to test; nothing is believed until the signature below checks out.
+  const secret = event?.source === 'sonicwave' ? process.env.V12_SONICWAVE_WEBHOOK_SECRET : resolvePeer(SELF_ID).webhookSecret;
   if (!secret) return res.status(503).json({ error: 'webhook_unconfigured' });
   const header = req.headers[SIGNATURE_HEADER];
   if (typeof header !== 'string') return res.status(401).json({ error: 'missing_signature' });
-  const raw = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : String(req.body ?? '');
   try { verifyWebhook(secret, raw, header); } catch (err) {
     return res.status(403).json({ error: 'webhook_rejected', code: err instanceof WebhookError ? err.code : 'INVALID' });
   }
-  let event: any = {};
-  try { event = JSON.parse(raw); } catch { /* non-JSON allowed */ }
   const id = String(event?.id || crypto.createHash('sha256').update(raw).digest('hex')).slice(0, 120);
   const type = String(event?.type || 'unknown').slice(0, 80);
   const source = String(event?.source || 'unknown').slice(0, 60);
@@ -222,14 +225,14 @@ router.get('/radiusiq/stats', authenticateToken, async (req: AuthRequest, res) =
  * another app, and admin connect/disconnect. Same router, same /api/ecosystem mount.
  * ═══════════════════════════════════════════════════════════════════════════ */
 
-export interface V12App { slug: string; name: string; category: string; url: string; blurb: string; /** Public site with its own sign-in: everyone may open it, and it is sent no login token. */ open?: boolean; }
+export interface V12App { slug: string; name: string; category: string; url: string; blurb: string; /** Everyone may open it: it has its own free sign-up, and never receives our login token. */ open?: boolean; }
 
 // Stable slugs are the shared entitlement + SSO key. Replace each url with the
 // app's real production domain as it gets one.
 export const V12_APPS: V12App[] = [
   { slug: 'v12multimedia', name: 'V12 Multimedia',       category: 'Hub',          url: 'https://v12multimedia.com', open: true,          blurb: 'The V12 hub: bundles, resources and every app.' },
   { slug: 'sonicstream', name: 'SonicStream',            category: 'Creator',      url: 'https://v12sonicstream.com',                     blurb: 'Music, marketplace & creator business OS.' },
-  { slug: 'sonicwave',   name: 'SonicWave',              category: 'Studio',       url: 'https://sonicwave.onrender.com',                 blurb: 'AI music production DAW.' },
+  { slug: 'sonicwave',   name: 'SonicWave',              category: 'Studio',       url: SONICWAVE_STUDIO, open: true,                     blurb: 'AI music production DAW.' },
   { slug: 'sonicvisual', name: 'Sonic Visual',           category: 'Studio',       url: 'https://v12sonicvisual.com',                    blurb: 'AI video & visual generation.' },
   { slug: 'sonicdesign', name: 'Sonic Design Studio',    category: 'Studio',       url: 'https://v12-sonicdesign-studio.onrender.com',    blurb: 'Design & brand studio.' },
   { slug: 'datavist',    name: 'DataVist',               category: 'Intelligence', url: 'https://datavist.onrender.com',                  blurb: 'Data & analytics intelligence.' },
@@ -302,6 +305,9 @@ router.post('/sso', authenticateToken, async (req: AuthRequest, res) => {
   const slug = String(req.body?.app || '').trim();
   const app = bySlug(slug);
   if (!app) throw new AppError('Unknown app', 404);
+  if (slug === 'sonicwave') {
+    return res.json({ url: sonicWaveLink(await get<any>('SELECT id, email, name, email_verified FROM users WHERE id = ?', [req.user!.id])) });
+  }
   if (app.open) return res.json({ url: app.url });
   const user = await get<any>('SELECT user_type FROM users WHERE id = ?', [req.user?.id]);
   const isAdmin = user?.userType === 'admin';
