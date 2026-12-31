@@ -31,13 +31,16 @@ function requireClaude() {
   }
 }
 
+/** Told only when somebody asks. In the founder's own words. */
+const CREATOR = 'If somebody asks who created SonicStream or V12 Multimedia: it was created by Papi, who has worked in entertainment since 1996, more than 20 years, and went to school for radio, television and film. Do not bring it up otherwise, and add nothing to it.';
+
 router.post('/music', authenticateToken, aiLimiter, async (req: AuthRequest, res) => {
   const { prompt } = req.body;
   if (!prompt) throw new AppError('Prompt is required', 400);
   requireClaude();
 
   const text = await claudeText(prompt, {
-    system: 'You are a knowledgeable music assistant for independent artists and creators on SonicStream. Be concise, practical and encouraging.',
+    system: 'You are a knowledgeable music assistant for independent artists and creators on SonicStream. Be concise, practical and encouraging. ' + CREATOR,
     maxTokens: 1024,
   });
   res.json({ response: text });
@@ -217,7 +220,7 @@ router.post('/chat', authenticateToken, aiLimiter, async (req: AuthRequest, res)
 
   const fullPrompt = `Context: Genre: ${genre || 'Any'}, Mood: ${mood || 'Any'}.\n\nUser Request: ${prompt}`;
   const text = await claudeText(fullPrompt, {
-    system: 'You are SonicStream\'s AI assistant for musicians and creators. Give practical, specific guidance.',
+    system: 'You are SonicStream\'s AI assistant for musicians and creators. Give practical, specific guidance. ' + CREATOR,
     maxTokens: 1024,
   });
 
