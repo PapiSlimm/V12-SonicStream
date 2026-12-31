@@ -13,15 +13,16 @@ const KINDS = {
   audio: ['.wav', '.mp3', '.flac', '.m4a', '.aac', '.ogg', '.opus', '.aif', '.aiff'],
   video: ['.mp4', '.mov', '.webm', '.mkv', '.m4v'],
   image: ['.jpg', '.jpeg', '.png', '.webp', '.gif'],
+  archive: ['.zip'],
 } as const;
 export type UploadKind = keyof typeof KINDS;
-export const MAX_MB: Record<UploadKind, number> = { audio: 200, video: 500, image: 10 };
+export const MAX_MB: Record<UploadKind, number> = { audio: 200, video: 500, image: 10, archive: 500 };
 
 export function kindOf(name: string, mime: string): UploadKind | null {
   const ext = path.extname(name).toLowerCase();
   const kind = (Object.keys(KINDS) as UploadKind[]).find(k => (KINDS[k] as readonly string[]).includes(ext));
   // Browsers sometimes send no useful type for FLAC or AIFF, so an unknown type passes on its extension.
-  return kind && (mime === 'application/octet-stream' || mime.startsWith(`${kind}/`) || (kind === 'audio' && mime.startsWith('video/'))) ? kind : null;
+  return kind && (mime === 'application/octet-stream' || mime.startsWith(`${kind}/`) || (kind === 'audio' && mime.startsWith('video/')) || (kind === 'archive' && /^application\/(x-)?zip/.test(mime))) ? kind : null;
 }
 
 /** `/uploads/...` for a file we stored, wherever this server keeps its files. */

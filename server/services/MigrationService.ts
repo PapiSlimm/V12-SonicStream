@@ -1394,6 +1394,8 @@ export async function runMigrations(): Promise<void> {
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
       );
     `).catch((e:any) => console.error("[MigrationService] block #55e failed:", e?.message));
+    // What the buyer actually receives. Private: it is only ever handed out by /api/products/:id/download.
+    for (const column of ['file_url', 'file_name']) await execEach(`ALTER TABLE bst_products ADD COLUMN ${column} TEXT`).catch(() => { /* already there */ });
     await execEach(`
       CREATE TABLE IF NOT EXISTS bst_sales (
         id INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -23,6 +23,13 @@ export const commerceApi = {
         method: 'POST',
         ...json(data)
       }),
+    uploadFile: (id: string, file: File) => {
+      const body = new FormData();
+      body.append('file', file);
+      return apiFetch<{ success: boolean; fileName: string }>(`/api/products/${id}/file`, { method: 'POST', body });
+    },
+    getDownload: (id: string) =>
+      apiFetch<{ name: string; links: { title: string; url: string }[] }>(`/api/products/${id}/download`),
     update: (id: string, data: Partial<Product>) =>
       apiFetch<{ success: boolean }>(`/api/products/${id}`, {
         method: 'PATCH',
@@ -38,6 +45,10 @@ export const commerceApi = {
   },
   sales: {
     getArtistSales: () => apiFetch<Sale[]>('/api/sales/mine?role=seller'),
-    getBuyerSales: () => apiFetch<Sale[]>('/api/sales/mine?role=buyer')
+    getTrackDownload: async (trackId: number) => {
+      const d = await apiFetch<{ download_url: string; filename: string }>(`/api/digital/download/mine/${trackId}`);
+      return { url: d.download_url, title: d.filename };
+    },
+    getBuyerSales: () => apiFetch<(Sale & { productName?: string; productKind?: string; trackTitle?: string; trackId?: number; amount: number })[]>('/api/sales/mine?role=buyer')
   }
 };

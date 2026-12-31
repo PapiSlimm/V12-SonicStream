@@ -237,6 +237,25 @@ describe.skipIf(!url)('joining and paying on Postgres', () => {
       expect((await call('GET', `/api/digital/download/x/${id}`, undefined, buyer.token)).status).toBe(200);
     });
 
+    it('a digital product with no file is seen only by its seller and cannot be bought; the file reaches buyers only', async () => {
+      const seller = await join(); const buyer = await join();
+      await db.run('UPDATE users SET name = ? WHERE id = ?', ['CK', seller.id]);
+      const made = await call('POST', '/api/products', { name: 'Beat', price: 44, type: 'digital_download' }, seller.token);
+      const { id } = made.body;
+      const listed = async (t?: string) => (await call('GET', '/api/products', undefined, t)).body.find((p: any) => p.id === id);
+      expect(await listed()).toBeUndefined();
+      expect(await listed(buyer.token)).toBeUndefined();
+      expect(await listed(seller.token)).toMatchObject({ needsFile: true, sellerName: 'CK', reviewCount: 0 });
+
+      await db.run(`UPDATE bst_products SET file_url = 'https://files.test/secret.wav', file_name = 'beat.wav' WHERE id = ?`, [id]);
+      const open = await listed();
+      expect(open).toMatchObject({ needsFile: false, name: 'Beat' });
+      expect(JSON.stringify(open)).not.toContain('secret.wav');
+      expect((await call('GET', `/api/products/${id}/download`, undefined, buyer.token)).status).toBe(403);
+      await db.run(`INSERT INTO bst_sales (product_id, seller_id, buyer_id, amount, stripe_session_id, status) VALUES (?, ?, ?, 44, ?, 'completed')`, [id, seller.id, buyer.id, uniq('cs')]);
+      expect((await call('GET', `/api/products/${id}/download`, undefined, buyer.token)).body.links).toMatchObject([{ title: 'beat.wav', url: 'https://files.test/secret.wav' }]);
+    });
+
     it('a print order is fulfilled without crediting the buyer', async () => {
       const m = await join(); const s = paid({ userId: m.id, orderType: 'print_order', printFileName: 'a.pdf' }, { amount_total: 1700 });
       expect((await hook('checkout.session.completed', s)).status).toBe(200);

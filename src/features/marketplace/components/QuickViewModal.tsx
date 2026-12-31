@@ -1,13 +1,15 @@
 import { NO_ARTWORK } from '../../../shared/placeholder';
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { X, ShoppingCart, Star, Share2, CheckCircle } from 'lucide-react';
+import { X, ShoppingCart, Share2, CheckCircle } from 'lucide-react';
 import { Product } from '../../../types';
+import { Stars, sellerOf } from './ProductParts';
 
 interface QuickViewModalProps {
   product: Product | null;
   onClose: () => void;
   onAddToCart: (product: Product) => void;
+  onShare: (product: Product) => void;
   getProductIcon: (type: string) => React.ReactNode;
 }
 
@@ -15,6 +17,7 @@ export const QuickViewModal: React.FC<QuickViewModalProps> = ({
   product, 
   onClose, 
   onAddToCart,
+  onShare,
   getProductIcon 
 }) => {
   if (!product) return null;
@@ -67,7 +70,7 @@ export const QuickViewModal: React.FC<QuickViewModalProps> = ({
                   )}
                 </div>
                 <h2 className="text-4xl font-black text-white tracking-tighter leading-tight">{product.name}</h2>
-                <p className="text-xl text-zinc-400 font-medium">by {product.brandName || product.sellerName || 'V12 Artist'}</p>
+                <p className="text-xl text-zinc-400 font-medium">by {sellerOf(product)}</p>
               </div>
 
               <div className="text-4xl font-black text-emerald-400">${(product.price ?? 0).toFixed(2)}</div>
@@ -77,17 +80,14 @@ export const QuickViewModal: React.FC<QuickViewModalProps> = ({
               </p>
 
               <div className="flex items-center gap-6">
-                <div className="flex items-center gap-1">
-                  {[1, 2, 3, 4, 5].map(i => <Star key={i} size={14} className="text-emerald-500" fill="currentColor" />)}
-                  <span className="text-sm text-zinc-600 font-bold ml-2">(42 Reviews)</span>
-                </div>
-                <button className="text-xs font-black uppercase tracking-widest text-zinc-400 hover:text-white transition-colors flex items-center gap-2">
+                <Stars count={product.reviewCount} average={product.averageRating} size={14} />
+                <button onClick={() => { onShare(product); onClose(); }} className="text-xs font-black uppercase tracking-widest text-zinc-400 hover:text-white transition-colors flex items-center gap-2">
                   <Share2 size={16} />
                   Share Product
                 </button>
               </div>
 
-              <div className="pt-4">
+              {product.needsFile ? <p className="pt-4 text-amber-400 font-bold">Add the file on your listing to start selling it.</p> : <div className="pt-4">
                 <button 
                   onClick={() => {
                     onAddToCart(product);
@@ -98,7 +98,7 @@ export const QuickViewModal: React.FC<QuickViewModalProps> = ({
                   <ShoppingCart size={24} />
                   Add to Cart
                 </button>
-              </div>
+              </div>}
             </div>
           </div>
         </motion.div>

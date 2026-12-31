@@ -29,6 +29,7 @@ import { CartDrawer } from './components/CartDrawer';
 import { Filters } from './components/Filters';
 import { SearchBar } from './components/SearchBar';
 import { QuickViewModal } from './components/QuickViewModal';
+import { PRODUCT_FILES, sellerOf } from './components/ProductParts';
 import { TrackCard } from '../../components/music/TrackCard';
 import { useTrack } from '../../context/TrackContext';
 
@@ -54,10 +55,10 @@ const Marketplace = () => {
   const [showSellModal, setShowSellModal] = useState(false);
   const [sellName, setSellName] = useState('');
   const [sellDesc, setSellDesc] = useState('');
-  const [sellBrand, setSellBrand] = useState('');
   const [sellPrice, setSellPrice] = useState('');
   const [sellType, setSellType] = useState<FilterType>('physical_good');
   const [sellImage, setSellImage] = useState('');
+  const [sellFile, setSellFile] = useState<File | null>(null);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [submittingProduct, setSubmittingProduct] = useState(false);
 
@@ -100,16 +101,19 @@ const Marketplace = () => {
       return;
     }
 
+    if (sellType === 'digital_download' && !sellFile) {
+      toast.error('Add the file buyers will get');
+      return;
+    }
+
     setSubmittingProduct(true);
     const toastId = toast.loading('Listing your product…');
     try {
       const imageUrl = sellImage;
       
-      // 1. Create product in Firebase Firestore (makes it live on Marketplace)
       const result = await api.commerce.products.create({
         name: sellName,
         description: sellDesc,
-        brandName: sellBrand || user.name || 'Sonic Artist',
         price: priceNum,
         type: sellType as any,
         imageUrl: imageUrl,
@@ -117,6 +121,8 @@ const Marketplace = () => {
       });
 
       if (result.success) {
+        // The product goes on sale once its file is safely stored.
+        if (sellType === 'digital_download' && sellFile) await api.commerce.products.uploadFile(result.id, sellFile);
         // 2. Cross-post to News Wall (rss_feeds table) & Social feed (posts table)
         await api.rss.postProduct({
           title: sellName,
@@ -130,9 +136,9 @@ const Marketplace = () => {
         setShowSellModal(false);
         setSellName('');
         setSellDesc('');
-        setSellBrand('');
         setSellPrice('');
         setSellImage('');
+        setSellFile(null);
 
         // Refresh products list
         const productList = await api.commerce.products.getAll();
@@ -142,7 +148,8 @@ const Marketplace = () => {
       }
     } catch (err) {
       console.error('Error listing product', err);
-      toast.error('Failed to register product or cross-post', { id: toastId });
+      toast.error((err as any)?.message || 'That did not go through. Please try again.', { id: toastId });
+      api.commerce.products.getAll().then(setProducts).catch(() => {});
     } finally {
       setSubmittingProduct(false);
     }
@@ -182,7 +189,7 @@ const Marketplace = () => {
       const matchesFilter = filter === 'all' || p.type === filter;
       const matchesSearch = p.name.toLowerCase().includes(deferredSearchQuery.toLowerCase()) || 
                            (p.description || '').toLowerCase().includes(deferredSearchQuery.toLowerCase()) ||
-                           p.brandName?.toLowerCase().includes(deferredSearchQuery.toLowerCase());
+                           sellerOf(p).toLowerCase().includes(deferredSearchQuery.toLowerCase());
       return matchesFilter && matchesSearch;
     });
   }, [products, filter, deferredSearchQuery]);
@@ -328,6 +335,7 @@ const Marketplace = () => {
                       onToggleWishlist={toggleWishlist}
                       getProductIcon={getProductIcon}
                       onShare={setShareProduct}
+                      onFileAdded={() => void api.commerce.products.getAll().then(setProducts)}
                     />
                   ))}
                 </div>
@@ -366,6 +374,7 @@ const Marketplace = () => {
                     track={track} 
                     index={i} 
                     onPlay={(t) => playTrack(t)}
+                    onBuy={(t) => { addToCart({ id: String(t.id), name: t.title, price: Number(t.price), imageUrl: t.coverUrl, sellerName: t.displayArtistName, type: 'digital_download' } as Product); setShowCart(true); }}
                   />
                 ))}
               </div>
@@ -384,6 +393,7 @@ const Marketplace = () => {
         product={selectedProduct} 
         onClose={() => setSelectedProduct(null)} 
         onAddToCart={addToCart}
+        onShare={setShareProduct}
         getProductIcon={getProductIcon}
       />
 
@@ -453,16 +463,6 @@ const Marketplace = () => {
                         className="w-full bg-black/50 border border-white/10 rounded-2xl p-4 text-white placeholder-zinc-600 text-sm focus:border-emerald-500 focus:outline-none transition-all"
                       />
                     </div>
-                    <div className="space-y-2">
-                      <label className="text-[10px] font-black uppercase tracking-widest text-zinc-400">Brand Name</label>
-                      <input 
-                        type="text" 
-                        placeholder="Default Artist Name"
-                        value={sellBrand}
-                        onChange={(e) => setSellBrand(e.target.value)}
-                        className="w-full bg-black/50 border border-white/10 rounded-2xl p-4 text-white placeholder-zinc-600 text-sm focus:border-emerald-500 focus:outline-none transition-all"
-                      />
-                    </div>
                   </div>
 
                   <div className="space-y-2">
@@ -479,6 +479,15 @@ const Marketplace = () => {
                       <option value="webinar">Live Interactive Stream / Webinar</option>
                     </select>
                   </div>
+
+                  {sellType === 'digital_download' && (
+                    <div className="space-y-2">
+                      <label htmlFor="sell-file" className="text-[10px] font-black uppercase tracking-widest text-zinc-400">The file buyers get *</label>
+                      <input id="sell-file" type="file" accept={PRODUCT_FILES} onChange={(e) => setSellFile(e.target.files?.[0] ?? null)}
+                        className="w-full bg-black/50 border border-white/10 rounded-2xl p-4 text-white text-sm file:mr-4 file:rounded-full file:border-0 file:bg-emerald-600 file:px-4 file:py-2 file:text-white" />
+                      <p className="text-xs text-zinc-500">Your beat, song, stems (ZIP), video or artwork. Only people who buy it can download it.</p>
+                    </div>
+                  )}
 
                   <div className="space-y-3">
                     <label className="text-[10px] font-black uppercase tracking-widest text-zinc-400">Product Image</label>
@@ -527,7 +536,7 @@ const Marketplace = () => {
                       onChange={(e) => setSellImage(e.target.value)}
                       className="w-full bg-black/50 border border-white/10 rounded-2xl p-4 text-white placeholder-zinc-600 text-sm focus:border-emerald-500 focus:outline-none transition-all"
                     />
-                    <p className="text-[9px] text-zinc-500 font-medium">Leave blank to automagically assign an elegant lifestyle photography placeholder.</p>
+                    <p className="text-xs text-zinc-500">Leave blank and a plain cover is shown.</p>
                   </div>
 
                   <div className="pt-4 flex gap-4">
@@ -598,7 +607,7 @@ const Marketplace = () => {
                     </div>
                     <div>
                       <h4 className="text-lg font-black text-white">{shareProduct.name}</h4>
-                      <p className="text-xs text-zinc-400">by {shareProduct.brandName || 'Sonic Artist'}</p>
+                      <p className="text-xs text-zinc-400">by {sellerOf(shareProduct)}</p>
                       <p className="text-sm font-bold text-emerald-400 mt-1">${(shareProduct.price ?? 0).toFixed(2)}</p>
                     </div>
                   </div>
@@ -609,7 +618,7 @@ const Marketplace = () => {
                       <h4 className="text-xs font-black uppercase tracking-widest text-zinc-400">Syndicate to Top 10 Social Networks</h4>
                       <div className="grid grid-cols-5 gap-3">
                         {[
-                          { name: 'X / Twitter', url: `https://twitter.com/intent/tweet?text=Check out ${encodeURIComponent(shareProduct.name)} by ${encodeURIComponent(shareProduct.brandName || 'Sonic Artist')} on @SonicStream! Only $${shareProduct.price ?? 0} ${encodeURIComponent(window.location.origin + '/marketplace')}`, color: 'bg-zinc-950 border-white/20 text-white', icon: '𝕏' },
+                          { name: 'X / Twitter', url: `https://twitter.com/intent/tweet?text=Check out ${encodeURIComponent(shareProduct.name)} by ${encodeURIComponent(sellerOf(shareProduct))} on @SonicStream! Only $${shareProduct.price ?? 0} ${encodeURIComponent(window.location.origin + '/marketplace')}`, color: 'bg-zinc-950 border-white/20 text-white', icon: '𝕏' },
                           { name: 'Facebook', url: `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(window.location.origin + '/marketplace')}`, color: 'bg-blue-600/20 border-blue-500/30 text-blue-400', icon: 'FB' },
                           { name: 'LinkedIn', url: `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(window.location.origin + '/marketplace')}`, color: 'bg-cyan-600/20 border-cyan-500/30 text-cyan-400', icon: 'LN' },
                           { name: 'Reddit', url: `https://www.reddit.com/submit?url=${encodeURIComponent(window.location.origin + '/marketplace')}&title=${encodeURIComponent('Cozy drop on SonicStream!')}`, color: 'bg-orange-600/20 border-orange-500/30 text-orange-400', icon: 'RD' },

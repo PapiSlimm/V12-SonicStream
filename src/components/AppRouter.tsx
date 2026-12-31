@@ -45,6 +45,8 @@ const PlaylistManager = lazy(() => import('../features/playlists/PlaylistManager
 const ProfileSettings = lazy(() => import('../features/profile/ProfileSettings').then(m => ({ default: m.ProfileSettings })));
 const AdminPanel = lazy(() => import('../features/admin/V12AdminDashboard').then(m => ({ default: m.V12AdminDashboard })));
 const Marketplace = lazy(() => import('../features/marketplace/Marketplace'));
+const CampaignMaker = lazy(() => import('../features/marketing/CampaignMaker').then(m => ({ default: m.CampaignMaker })));
+const PurchasesPage = lazy(() => import('../features/digital-store/PurchasesPage').then(m => ({ default: m.PurchasesPage })));
 const VendorPortal = lazy(() => import('../features/vendor/VendorPortal').then(m => ({ default: m.VendorPortal })));
 const RadioHub = lazy(() => import('../features/radio/RadioHub').then(m => ({ default: m.RadioHub })));
 const NewsWall = lazy(() => import('../features/rss/NewsWall').then(m => ({ default: m.NewsWall })));
@@ -56,7 +58,7 @@ const AIToolsHub = lazy(() => import('../features/ai/AIToolsHub').then(m => ({ d
 const SmartFeed = lazy(() => import('../features/streaming/SmartFeed').then(m => ({ default: m.SmartFeed })));
 const StudioEditor = lazy(() => import('../features/site-builder/studio/StudioEditor'));
 const EventListingPage = lazy(() => import('../features/events/EventListingPage').then(m => ({ default: m.EventListingPage })));
-const UserManualPage = lazy(() => import('../features/support/SupportPage').then(m => ({ default: m.SupportPage })));
+const UserManualPage = lazy(() => import('../features/help/UserManualPage').then(m => ({ default: m.UserManualPage })));
 const AffiliateDashboard = lazy(() => import('../features/affiliate/AffiliateDashboard').then(m => ({ default: m.AffiliateDashboard })));
 const RoleBasedDashboard = lazy(() => import('../features/dashboard/RoleBasedDashboard').then(m => ({ default: m.RoleBasedDashboard })));
 const UnifiedAnalytics = lazy(() => import('../features/analytics/UnifiedAnalytics').then(m => ({ default: m.UnifiedAnalytics })));
@@ -136,6 +138,9 @@ export const AppRouter = () => {
       <Route path="/signin" element={isTierUser ? <Navigate to="/dashboard" /> : wrap(<SignInPage />)} />
       <Route path="/search" element={wrap(<SearchPage />)} />
       <Route path="/marketplace" element={wrap(<Marketplace />)} />
+      <Route path="/store" element={<Navigate to="/marketplace" replace />} />
+      <Route path="/store/success" element={isTierUser ? wrap(<PurchasesPage />) : <Navigate to="/signin" />} />
+      <Route path="/purchases" element={isTierUser ? wrap(<PurchasesPage />) : <Navigate to="/signin" />} />
       <Route path="/vendor" element={wrap(<VendorPortal />)} />
       <Route path="/radio" element={wrap(<RadioHub />)} />
       <Route path="/news" element={wrap(<NewsWall type="news" />)} />
@@ -236,6 +241,7 @@ export const AppRouter = () => {
         path="/growth" 
         element={FEATURES.AI_STUDIO ? (isTierUser ? wrap(<GrowthTools />) : <Navigate to="/" />) : <Navigate to="/dashboard" />} 
       />
+      <Route path="/campaign" element={isTierUser ? wrap(<CampaignMaker />) : <Navigate to="/signin" />} />
       <Route path="/acquisition" element={<Navigate to="/crm" replace />} />
       <Route 
         path="/manual" 

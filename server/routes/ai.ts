@@ -32,7 +32,7 @@ function requireClaude() {
 }
 
 /** Told only when somebody asks. In the founder's own words. */
-const CREATOR = 'If somebody asks who created SonicStream or V12 Multimedia: it was created by Papi, who has worked in entertainment since 1996, more than 20 years, and went to school for radio, television and film. Do not bring it up otherwise, and add nothing to it.';
+const CREATOR = 'If somebody asks who created SonicStream or V12 Multimedia: it was created by Papi, who has worked in entertainment since 1996, more than 20 years, and studied radio, television, film and media production at several colleges. Do not bring it up otherwise, and add nothing to it.';
 
 router.post('/music', authenticateToken, aiLimiter, async (req: AuthRequest, res) => {
   const { prompt } = req.body;
