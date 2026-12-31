@@ -11,6 +11,7 @@ export const V12AdminDashboard = () => {
   const [printing, setPrinting] = useState(false);
   const stats = useRemote<{ users: number; tracks: number }>('/api/admin/stats');
   const pending = useRemote<any[]>('/api/admin/pending-tracks');
+  const claims = useRemote<any[]>('/api/admin/compliance/takedowns');
   const settings = useRemote<Record<string, string>>('/api/admin/settings');
   const [threshold, setThreshold] = useState('10');
   useEffect(() => { if (settings.data?.[KEY]) setThreshold(String(settings.data[KEY])); }, [settings.data]);
@@ -20,6 +21,12 @@ export const V12AdminDashboard = () => {
   };
   const review = (id: string, yes: boolean) =>
     act(apiFetch(`/api/admin/${yes ? 'approve' : 'reject'}-track/${id}`, { method: 'POST' }), yes ? 'Track approved.' : 'Track rejected.').then(() => { pending.reload(); stats.reload(); });
+
+  const decide = (id: number, remove: boolean) => {
+    if (remove && !window.confirm('Remove this track from SonicStream?')) return;
+    act(apiFetch(`/api/admin/compliance/takedown/${id}/${remove ? 'approve' : 'reject'}`, { method: 'POST' }), remove ? 'Track removed.' : 'Claim dismissed.').then(() => claims.reload());
+  };
+  const claimant = (c: any) => { try { return JSON.parse(c.adminNotes) || {}; } catch { return {}; } };
 
   if (printing) return <PrintProfitDashboard onBack={() => setPrinting(false)} />;
   const n = (v?: number) => stats.loading ? '…' : v == null ? '—' : Number(v).toLocaleString();
@@ -44,6 +51,21 @@ export const V12AdminDashboard = () => {
                 <div className="flex gap-2">
                   <button onClick={() => review(t.id, true)} className="px-4 py-2 rounded-xl bg-white text-black text-sm font-bold">Approve</button>
                   <button onClick={() => review(t.id, false)} className="px-4 py-2 rounded-xl bg-white/5 text-zinc-300 text-sm font-bold">Reject</button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Panel>
+      <Panel title="Copyright claims">
+        {claims.loading ? <Loading /> : !claims.data?.length ? <EmptyState icon={AlertTriangle} title={claims.error ? 'The claims could not be loaded' : 'No copyright claims to review'} /> : (
+          <ul className="divide-y divide-white/5">
+            {claims.data.map((c: any) => (
+              <li key={c.id} className="py-4 flex flex-wrap items-center justify-between gap-4">
+                <div className="max-w-xl"><p className="font-bold text-white">{c.trackTitle || `${claimant(c).trackTitle} (no exact match)`}</p><p className="text-sm text-zinc-400">{c.reporterEmail || claimant(c).claimantEmail}: {c.reason}</p></div>
+                <div className="flex gap-2">
+                  {c.trackId && <button onClick={() => decide(c.id, true)} className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-bold">Remove track</button>}
+                  <button onClick={() => decide(c.id, false)} className="px-4 py-2 rounded-xl bg-white/5 text-zinc-300 text-sm font-bold">Dismiss</button>
                 </div>
               </li>
             ))}

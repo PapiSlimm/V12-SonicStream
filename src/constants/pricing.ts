@@ -27,7 +27,7 @@ export const SUBSCRIPTION_TIERS: Record<string, SubscriptionTier> = {
     description: 'Provide real value to start your production and distribution journey with zero friction.',
     features: [
       'Creator Passport: Basic Passport, Profile & Portfolio',
-      'Authentication: Email/Google Login & 2FA',
+      'Email sign-in',
       'Streaming: 5 Uploads, Standard Playlists',
       'Marketplace: Sell 2 Products (15% Commission)',
       'Distribution: Standard Distribution',

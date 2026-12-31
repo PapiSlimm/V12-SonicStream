@@ -197,9 +197,10 @@ router.get('/compliance/takedowns', async (req, res) => {
   const takedowns = await all(`
     SELECT td.*, t.title as "trackTitle", u.email as "reporterEmail"
     FROM copyright_takedowns td
-    JOIN tracks t ON td.track_id = t.id
-    JOIN users u ON td.reporter_id = u.id
+    LEFT JOIN tracks t ON td.track_id = t.id
+    LEFT JOIN users u ON td.reporter_id = u.id
     WHERE td.status = 'pending'
+    ORDER BY td.id
   `);
   res.json(takedowns);
 });
@@ -230,7 +231,7 @@ router.post('/compliance/:type/:id/:action', async (req, res) => {
     await run('UPDATE copyright_takedowns SET status = ? WHERE id = ?', [status, id]);
     if (action === 'approve') {
       const td = await get<{ trackId: number }>('SELECT track_id FROM copyright_takedowns WHERE id = ?', [id]);
-      if (td) await run("UPDATE tracks SET status = 'removed', takedown_status = 'removed' WHERE id = ?", [td.trackId]);
+      if (td?.trackId) await run("UPDATE tracks SET status = 'removed', takedown_status = 'removed' WHERE id = ?", [td.trackId]);
     }
   } else if (type === 'metadata') {
     const status = action === 'approve' ? 'approved' : 'rejected';

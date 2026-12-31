@@ -115,8 +115,8 @@ export class LedgerService {
   static async getBalance(userId: string) {
     const stats = await db.get<{ available: number, pending: number }>(
       `SELECT 
-        SUM(CASE WHEN status = 'completed' THEN amount ELSE 0 END) as available,
-        SUM(CASE WHEN status = 'pending' THEN amount ELSE 0 END) as pending
+        SUM(CASE WHEN t.status = 'completed' THEN e.amount ELSE 0 END) as available,
+        SUM(CASE WHEN t.status = 'pending' THEN e.amount ELSE 0 END) as pending
        FROM ledger_entries e
        JOIN ledger_transactions t ON e.transaction_id = t.id
        WHERE e.user_id = ? AND e.account_type = 'USER'`, 

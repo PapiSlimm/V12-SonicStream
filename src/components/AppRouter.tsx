@@ -202,7 +202,7 @@ export const AppRouter = () => {
       />
       <Route 
         path="/ai" 
-        element={FEATURES.AI_STUDIO ? ((isPro || isEnterprise || isAdmin) ? wrap(<AIToolsHub />) : <Navigate to="/" />) : <Navigate to="/dashboard" />} 
+        element={FEATURES.AI_STUDIO ? ((isPro || isEnterprise || isAdmin) ? wrap(<AIToolsHub />) : <Navigate to="/pricing" />) : <Navigate to="/dashboard" />} 
       />
       <Route 
         path="/bookings" 
