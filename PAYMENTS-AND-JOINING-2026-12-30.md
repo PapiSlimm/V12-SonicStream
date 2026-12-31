@@ -27,6 +27,7 @@ which runs the real migrations and signed Stripe events on Postgres 16.
 | 20 | camelCase aliases and snake_case reads returned nothing on Postgres | Quoted / corrected | partly |
 | 21 | CI demanded zero type errors, never passed, and so never ran the tests; 11 tests were stale | New type errors block; old ones listed and may only fall; tests repaired | |
 | 22 | SonicStream never contacted the V12 Multimedia hub, did not list it, and linked eight sibling apps at old or wrong addresses | Signed member-joined and subscription events (no personal details), a boot check that proves the link, hub listed, addresses corrected | yes |
+| 23 | SonicStream and V12 OS had no working link: V12 OS approved SonicStream but held no shared key, and SonicStream spoke a different protocol | V12 OS signed transit implemented both ways; checked against V12 OS's own signing code and inbound route | yes |
 
 ## Known, not changed
 - The hub verifies and acknowledges SonicStream's events but does not store or display them yet.

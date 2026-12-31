@@ -17,7 +17,7 @@ import { AppError } from '../../middleware/error.js';
 import { JWTService } from './jwt.service.js';
 import { authenticateToken, AuthRequest } from './auth.js';
 import { config } from '../../config.js';
-import { notifyHub } from '../../ecosystem/hub.js';
+import { notifyEcosystem } from '../../ecosystem/hub.js';
 import { sendEmail } from '../social/notification.service.js';
 
 const router = Router();
@@ -178,7 +178,7 @@ router.post('/register', async (req, res) => {
   // Non-blocking: send a confirm-your-email link. Registration returns success
   // regardless of SMTP state, so a mail hiccup never blocks signup or purchase.
   sendVerificationEmail(mail, displayName, verifyToken).catch((e: any) => console.error('[verify-email] send failed:', e?.message));
-  notifyHub('sonicstream.member.joined', { memberType: safeType, referred: !!ref });
+  notifyEcosystem('sonicstream.member.joined', { memberType: safeType, referred: !!ref });
   const user = await get<any>('SELECT * FROM users WHERE id = ?', [uid]);
   res.status(201).json({ ...issueTokens(uid, mail), user: publicUser(user) });
 });

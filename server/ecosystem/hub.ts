@@ -5,6 +5,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { buildSignedWebhook } from './webhooks.js';
+import { sendToV12OS } from './v12os.js';
 
 export async function sendToHub(
   type: string, data: Record<string, unknown> = {}, env: NodeJS.ProcessEnv = process.env,
@@ -25,16 +26,22 @@ export async function sendToHub(
   }
 }
 
-/** Fire and forget: the hub being down must never slow or break a sign-up or a payment. */
-export function notifyHub(type: string, data?: Record<string, unknown>): void {
-  void sendToHub(type, data).then(r => {
-    if (!r.sent && r.reason !== 'not_configured') console.error(`[hub] ${type} not delivered: ${r.status ?? ''} ${r.reason}`);
-  });
+const LINKS = [['V12 Multimedia', sendToHub], ['V12 OS', sendToV12OS]] as const;
+
+/** Fire and forget to both: a peer being down must never slow or break a sign-up or a payment. */
+export function notifyEcosystem(type: string, data?: Record<string, unknown>): void {
+  for (const [name, send] of LINKS) {
+    void send(type, data).then(r => {
+      if (!r.sent && r.reason !== 'not_configured') console.error(`[ecosystem] ${type} not delivered to ${name}: ${r.status ?? ''} ${r.reason}`);
+    });
+  }
 }
 
-/** Proves at boot that the two apps really share a secret, instead of merely both having one. */
-export async function logHubCheck(): Promise<void> {
-  const r = await sendToHub('sonicstream.online');
-  const line = `[hub] V12 Multimedia link: ${r.sent ? 'OK' : 'NOT WORKING'}${r.status ? ` (${r.status})` : ''}${r.reason ? ` ${r.reason}` : ''}`;
-  if (r.sent) console.log(line); else console.error(line);
+/** Proves at boot that both sides really share a secret, instead of merely both having one. */
+export async function logEcosystemCheck(): Promise<void> {
+  for (const [name, send] of LINKS) {
+    const r = await send('sonicstream.online');
+    const line = `[ecosystem] ${name} link: ${r.sent ? 'OK' : 'NOT WORKING'}${r.status ? ` (${r.status})` : ''}${r.reason ? ` ${r.reason}` : ''}`;
+    if (r.sent) console.log(line); else console.error(line);
+  }
 }
