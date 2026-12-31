@@ -3,6 +3,7 @@ import { db, sqlSince } from '../db.js';
 import { StripeService, STRIPE_APP_TAG } from '../domains/finance/stripe.service.js';
 import { LedgerService } from '../domains/finance/ledger.service.js';
 import { PricingService } from '../domains/finance/pricing.service.js';
+import { notifyHub } from '../ecosystem/hub.js';
 import { eventBus, EVENTS } from '../services/EventBus.js';
 import { notify } from '../domains/social/notification.service.js';
 import { stripeWebhookErrors, paymentFailures } from '../monitoring.js';
@@ -326,6 +327,7 @@ async function activateSubscription(session: any) {
   if ((r?.changes ?? 0) === 0) throw new Error(`Subscription ${session.id} paid by unknown user ${userId}`);
 
   await recordAffiliateCommission(session, userId, tier);
+  notifyHub('sonicstream.subscription.started', { tier, amountCents: session.amount_total ?? 0 });
   eventBus.emit(EVENTS.PAYMENT_SUCCEEDED, { session, userId, amount: dollars(session) });
 }
 
