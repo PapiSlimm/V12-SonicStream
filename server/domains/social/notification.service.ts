@@ -131,8 +131,8 @@ export const sendPush = async (
 ): Promise<{ success: boolean; id: string; error?: string }> => {
   const pushId = `psh_${Math.random().toString(36).substr(2, 9)}`;
   try {
-    const user  = await get<{ push_token: string }>('SELECT push_token FROM users WHERE id = ?', [userId]);
-    const token = user?.push_token ?? '';
+    const user  = await get<{ pushToken: string }>('SELECT push_token FROM users WHERE id = ?', [userId]);
+    const token = user?.pushToken ?? '';
 
     if (!token) {
       await run(

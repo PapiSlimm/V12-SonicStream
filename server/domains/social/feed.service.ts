@@ -22,11 +22,11 @@ export class FeedService {
 
     // SCORE = (Engagement / (Time Decay ^ Aging)) * Relevance
     let query = `
-      SELECT p.*, u.name as userName, u.avatar_url as userAvatar, u.is_pro as isPro,
-             (SELECT COUNT(*) FROM post_interactions WHERE post_id = p.id AND type = 'like') as likesCount,
-             (SELECT COUNT(*) FROM post_interactions WHERE post_id = p.id AND type = 'comment') as commentsCount,
-             (SELECT COUNT(*) FROM post_interactions WHERE post_id = p.id AND type = 'share') as sharesCount,
-             (SELECT COUNT(*) FROM post_interactions WHERE post_id = p.id AND user_id = ? AND type = 'like') > 0 as hasLiked,
+      SELECT p.*, u.name as "userName", u.avatar_url as "userAvatar", u.is_pro as "isPro",
+             (SELECT COUNT(*) FROM post_interactions WHERE post_id = p.id AND type = 'like') as "likesCount",
+             (SELECT COUNT(*) FROM post_interactions WHERE post_id = p.id AND type = 'comment') as "commentsCount",
+             (SELECT COUNT(*) FROM post_interactions WHERE post_id = p.id AND type = 'share') as "sharesCount",
+             (SELECT COUNT(*) FROM post_interactions WHERE post_id = p.id AND user_id = ? AND type = 'like') > 0 as "hasLiked",
              (
                (
                  ((SELECT COUNT(*) FROM post_interactions WHERE post_id = p.id AND type = 'like') * 1.5) +

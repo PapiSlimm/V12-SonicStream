@@ -206,28 +206,29 @@ router.get('/radiusiq/stats', authenticateToken, async (req: AuthRequest, res) =
  * another app, and admin connect/disconnect. Same router, same /api/ecosystem mount.
  * ═══════════════════════════════════════════════════════════════════════════ */
 
-export interface V12App { slug: string; name: string; category: string; url: string; blurb: string; }
+export interface V12App { slug: string; name: string; category: string; url: string; blurb: string; /** Public site with its own sign-in: everyone may open it, and it is sent no login token. */ open?: boolean; }
 
 // Stable slugs are the shared entitlement + SSO key. Replace each url with the
 // app's real production domain as it gets one.
 export const V12_APPS: V12App[] = [
+  { slug: 'v12multimedia', name: 'V12 Multimedia',       category: 'Hub',          url: 'https://v12multimedia.com', open: true,          blurb: 'The V12 hub: bundles, resources and every app.' },
   { slug: 'sonicstream', name: 'SonicStream',            category: 'Creator',      url: 'https://v12sonicstream.com',                     blurb: 'Music, marketplace & creator business OS.' },
   { slug: 'sonicwave',   name: 'SonicWave',              category: 'Studio',       url: 'https://sonicwave.onrender.com',                 blurb: 'AI music production DAW.' },
-  { slug: 'sonicvisual', name: 'Sonic Visual',           category: 'Studio',       url: 'https://v12-sonicvisual.onrender.com',           blurb: 'AI video & visual generation.' },
+  { slug: 'sonicvisual', name: 'Sonic Visual',           category: 'Studio',       url: 'https://v12sonicvisual.com',                    blurb: 'AI video & visual generation.' },
   { slug: 'sonicdesign', name: 'Sonic Design Studio',    category: 'Studio',       url: 'https://v12-sonicdesign-studio.onrender.com',    blurb: 'Design & brand studio.' },
   { slug: 'datavist',    name: 'DataVist',               category: 'Intelligence', url: 'https://datavist.onrender.com',                  blurb: 'Data & analytics intelligence.' },
-  { slug: 'sociofy',     name: 'Sociofy',                category: 'Social',       url: 'https://sociofy.onrender.com',                   blurb: 'Social growth platform.' },
+  { slug: 'sociofy',     name: 'Sociofy',                category: 'Social',       url: 'https://sociofy.si',                   blurb: 'Social growth platform.' },
   { slug: 'nexion',      name: 'Nexion',                 category: 'Platform',     url: 'https://nexion-platform.onrender.com',           blurb: 'Nexion platform.' },
-  { slug: 'ceos',        name: 'CEOS',                   category: 'Business',     url: 'https://ceos.onrender.com',                      blurb: 'Executive operations suite.' },
-  { slug: 'orion',       name: 'Orion Prime',            category: 'AIOS',         url: 'https://orion-prime.onrender.com',               blurb: 'Governed AI agent operating system.' },
+  { slug: 'ceos',        name: 'CEOS',                   category: 'Business',     url: 'https://v12ceos.com',                      blurb: 'Executive operations suite.' },
+  { slug: 'orion',       name: 'Orion Prime',            category: 'AIOS',         url: 'https://orionprime.digital',               blurb: 'Governed AI agent operating system.' },
   { slug: 'v12os',       name: 'V12 OS',                 category: 'Core',         url: 'https://v12-os.onrender.com',                    blurb: 'The V12 operating core.' },
-  { slug: 'apexatlas',   name: 'V12 Apex Atlas',         category: 'Intelligence', url: 'https://v12-apex-atlas.onrender.com',            blurb: 'Market intelligence atlas.' },
+  { slug: 'apexatlas',   name: 'V12 Apex Atlas',         category: 'Intelligence', url: 'https://v12apexatlas.com',            blurb: 'Market intelligence atlas.' },
   { slug: 'nrgos',       name: 'NRG-OS',                 category: 'Core',         url: 'https://nrg-os.onrender.com',                    blurb: 'Operations OS.' },
-  { slug: 'bstagent',    name: 'BST Agent',              category: 'Finance',      url: 'https://bst-agent-of-v12.onrender.com',          blurb: 'Automated trading agent.' },
+  { slug: 'bstagent',    name: 'BST Agent',              category: 'Finance',      url: 'https://bstagent.si',          blurb: 'Automated trading agent.' },
   { slug: 'imperium',    name: 'Imperium: Dawn of Ruins',category: 'Game',         url: 'https://imperium-client.onrender.com',           blurb: 'Strategy game.' },
-  { slug: 'radiusiq',    name: 'RadiusIQ',               category: 'Marketing',    url: 'https://radiusiq-staging.onrender.com',          blurb: 'Proximity marketing.' },
+  { slug: 'radiusiq',    name: 'RadiusIQ',               category: 'Marketing',    url: 'https://radiusiq.online',          blurb: 'Proximity marketing.' },
   { slug: 'rbgrand',     name: 'R&B Grand Event Center', category: 'Events',       url: 'https://rbgrand-web.onrender.com',               blurb: 'Event center & bookings.' },
-  { slug: 'showcasehub', name: 'Showcase Hub',           category: 'Showcase',     url: 'https://showcasehub.onrender.com',               blurb: 'Ecosystem showcase hub.' },
+  { slug: 'showcasehub', name: 'Showcase Hub',           category: 'Showcase',     url: 'https://v12showcasehub.com',               blurb: 'Ecosystem showcase hub.' },
 ];
 
 const bySlug = (slug: string) => V12_APPS.find((a) => a.slug === slug);
@@ -262,6 +263,7 @@ async function entitledSlugs(userId: string, isAdmin: boolean): Promise<Set<stri
   ).catch(() => []);
   const set = new Set<string>((rows || []).map((r: any) => r.appSlug || r.app_slug));
   set.add('sonicstream');
+  V12_APPS.filter((a) => a.open).forEach((a) => set.add(a.slug));
   return set;
 }
 
@@ -284,6 +286,7 @@ router.post('/sso', authenticateToken, async (req: AuthRequest, res) => {
   const slug = String(req.body?.app || '').trim();
   const app = bySlug(slug);
   if (!app) throw new AppError('Unknown app', 404);
+  if (app.open) return res.json({ url: app.url });
   const user = await get<any>('SELECT user_type FROM users WHERE id = ?', [req.user?.id]);
   const isAdmin = user?.userType === 'admin';
   const ent = await entitledSlugs(String(req.user?.id || ''), isAdmin);

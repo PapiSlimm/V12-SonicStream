@@ -47,7 +47,8 @@ import {
   ArrowUp,
   ArrowDown,
   Download,
-  Camera
+  Camera,
+  RefreshCw
 } from 'lucide-react';
 import { usePlayTracking } from '../../hooks/usePlayTracking';
 // 2026-10-08 Firebase removal phase 2: resume-position sync now lives in

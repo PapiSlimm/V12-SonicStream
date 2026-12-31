@@ -39,7 +39,7 @@ export class BillingService {
       };
 
       const user = await db.get('SELECT tenant_id FROM users WHERE id = ?', [sessionData.userId]);
-      const tenantId = user?.tenant_id || sessionData.tenantId;
+      const tenantId = user?.tenantId || sessionData.tenantId;
 
       // 2. Record in Balanced Ledger
       // Money moves from PROCESSOR (Stripe) to PLATFORM for subscriptions
@@ -71,7 +71,7 @@ export class BillingService {
     const user = await db.get('SELECT id, tenant_id, stripe_account_id FROM users WHERE id = ?', [userId]);
     if (!user) throw new AppError('User not found', 404);
 
-    const tenantId = user.tenant_id || 'default';
+    const tenantId = user.tenantId || 'default';
 
     // 1. Sync & Get AI Decision
     await FinancialAIService.syncUserFeatures(userId);

@@ -107,7 +107,7 @@ router.post('/compilations', authenticateToken, async (req, res) => {
 router.get('/compilations/:id', async (req, res) => {
   try {
     const { id } = req.params;
-    const row = await get<{ track_ids: string }>(
+    const row = await get<{ trackIds: string }>(
       'SELECT track_ids FROM video_compilations WHERE id = ?',
       [id]
     );
@@ -116,7 +116,7 @@ router.get('/compilations/:id', async (req, res) => {
       return res.status(404).json({ error: 'Compilation bundle not found' });
     }
 
-    res.json({ id, trackIds: JSON.parse(row.track_ids) });
+    res.json({ id, trackIds: JSON.parse(row.trackIds) });
   } catch (error) {
     logger.error('[Compilation] Failed to retrieve compilation:', error);
     res.status(500).json({ error: 'Failed to retrieve compilation bundle' });

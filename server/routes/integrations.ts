@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import { authenticateToken, AuthRequest, requireArtist } from '../domains/identity/auth.js';
 import { AppError } from '../middleware/error.js';
-import { run } from '../db.js';
+import { all, run } from '../db.js';
+import { z } from 'zod';
 import { config } from '../config.js';
 
 const router = Router();

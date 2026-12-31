@@ -125,7 +125,7 @@ export function initBstAutopilot(log: (m: string) => void = console.log): void {
   }
   const cycle = async () => {
     try {
-      const optedIn = await all<{ user_id: string }>(
+      const optedIn = await all<{ userId: string }>(
         "SELECT user_id FROM bst_settings WHERE autopilot = 1"
       ) || [];
       let total = 0;

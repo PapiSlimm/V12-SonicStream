@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { randomUUID } from 'crypto';
 import { all, get, run, transaction } from '../db.js';
 import { requireSiteStudio } from '../middleware/siteStudio.js';
 import { authenticateToken, AuthRequest, requireArtist } from '../domains/identity/auth.js';
@@ -13,8 +14,8 @@ router.get('/profile/:id', async (req, res) => {
   const userId = (req as any).user?.id;
 
   const artist = await get<any>(`
-    SELECT a.*, u.social_links as socialLinksRaw,
-    (SELECT COUNT(*) FROM followers WHERE artist_id = a.id) as followersCount
+    SELECT a.*, u.social_links as "socialLinksRaw",
+    (SELECT COUNT(*) FROM followers WHERE artist_id = a.id) as "followersCount"
     ${userId ? `, (SELECT COUNT(*) FROM followers WHERE artist_id = a.id AND user_id = ?) as isFollowing` : ''}
     FROM artists a
     LEFT JOIN users u ON a.user_id = u.id
@@ -103,7 +104,7 @@ router.get('/analytics', authenticateToken, requireArtist, async (req: AuthReque
 router.get('/earnings', authenticateToken, requireArtist, async (req: AuthRequest, res) => {
   const user = await get<{balance: number, payoutThreshold: number, autoPayout: number}>('SELECT balance, payout_threshold, auto_payout FROM users WHERE id = ?', [req.user?.id]);
   const royalties = await all<RoyaltyStatement>('SELECT * FROM royalty_statements WHERE user_id = ? ORDER BY created_at DESC', [req.user?.id]);
-  const payouts = await all<UserPayoutRequest>('SELECT * FROM payouts WHERE user_id = ? ORDER BY requested_at DESC', [req.user?.id]);
+  const payouts = await all<any>('SELECT * FROM payouts WHERE user_id = ? ORDER BY requested_at DESC', [req.user?.id]);
   
   res.json({
     balance: user?.balance || 0,
@@ -115,24 +116,21 @@ router.get('/earnings', authenticateToken, requireArtist, async (req: AuthReques
 });
 
 router.post('/withdraw', authenticateToken, requireArtist, async (req: AuthRequest, res) => {
-  const { amount, method } = req.body;
-  const user = await get<{balance: number}>('SELECT balance FROM users WHERE id = ?', [req.user?.id]);
-  
-  if (!user || user.balance < amount) {
-    throw new AppError('Insufficient balance', 400);
-  }
+  const amount = Number(req.body.amount);
+  if (!(amount >= 10)) throw new AppError('Minimum payout amount is $10', 400);
 
-  const result = await run(
-    'INSERT INTO payouts (user_id, amount, method, status) VALUES (?, ?, ?, ?)',
-    [req.user?.id, amount, method, 'pending']
-  );
-
-  await run('UPDATE users SET balance = balance - ? WHERE id = ?', [amount, req.user?.id]);
+  const id = `pay_${randomUUID()}`;
+  await transaction(async (tx: any) => {
+    // The balance test is inside the UPDATE, so two requests at once cannot both spend the same money.
+    const held = await tx.run('UPDATE users SET balance = balance - ? WHERE id = ? AND balance >= ?', [amount, req.user!.id, amount]);
+    if (!held.changes) throw new AppError('Insufficient balance', 400);
+    await tx.run("INSERT INTO payouts (id, user_id, amount, method, status) VALUES (?, ?, ?, ?, 'pending')", [id, req.user!.id, amount, req.body.method ?? null]);
+  });
 
   // Notify admins
   await notifyAdmins('payout_request', `New payout request: $${amount} from ${req.user?.name}`);
 
-  res.json({ success: true, payoutId: result.lastID });
+  res.json({ success: true, payoutId: id });
 });
 
 router.get('/availability', authenticateToken, requireArtist, async (req: AuthRequest, res) => {

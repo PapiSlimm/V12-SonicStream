@@ -61,11 +61,35 @@ export async function login(email: string, password: string): Promise<SonicUser>
   return data.user;
 }
 
-export async function register(email: string, password: string, name?: string, userType?: string): Promise<SonicUser> {
-  const data = await authRequest('/api/auth/register', { email, password, name, userType });
+export async function register(email: string, password: string, name?: string, userType?: string, ref?: string | null): Promise<SonicUser> {
+  const data = await authRequest('/api/auth/register', { email, password, name, userType, ref: ref || undefined });
   persist(data.token, data.refreshToken, data.user);
   return data.user;
 }
+
+export async function requestPasswordReset(email: string): Promise<void> {
+  await authRequest('/api/auth/forgot-password', { email });
+}
+
+export async function resetPassword(token: string, password: string): Promise<SonicUser> {
+  const data = await authRequest('/api/auth/reset-password', { token, password });
+  persist(data.token, data.refreshToken, data.user);
+  return data.user;
+}
+
+const REF_KEY = 'sonic_ref';
+
+/** Remember a referral code from any page, so it survives browsing around before signing up. */
+export function captureReferral(): void {
+  try {
+    const code = new URLSearchParams(window.location.search).get('ref');
+    if (code) localStorage.setItem(REF_KEY, code.slice(0, 30));
+  } catch { /* storage unavailable */ }
+}
+
+export const getReferral = (): string | null => {
+  try { return localStorage.getItem(REF_KEY); } catch { return null; }
+};
 
 export async function fetchMe(): Promise<SonicUser | null> {
   const token = getToken();

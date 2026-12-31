@@ -51,7 +51,7 @@ export class PlatformBrain {
 
     try {
       const user = await db.get('SELECT tenant_id FROM users WHERE id = ?', [userId]);
-      const tenantId = user?.tenant_id || 'default';
+      const tenantId = user?.tenantId || 'default';
 
       // 1. Sync Features (Feature Store)
       const features = await FinancialAIService.syncUserFeatures(userId);

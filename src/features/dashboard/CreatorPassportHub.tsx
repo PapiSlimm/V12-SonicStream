@@ -91,6 +91,13 @@ export const CreatorPassportHub = () => {
     { id: '4', timestamp: '12:00:15', component: 'CRM', message: 'Pruned inactive subscribers & synced contact lists with decentralized database.', status: 'info' },
   ]);
 
+  const downloadPassportCred = () => {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(passportMetadata, null, 2)], { type: 'application/json' }));
+    const a = Object.assign(document.createElement('a'), { href: url, download: 'creator-passport.json' });
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const [passportMetadata, setPassportMetadata] = useState({
     serial: "SS-CP-98124-V12",
     holder: "V12 Collective",

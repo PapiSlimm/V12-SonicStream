@@ -5,6 +5,7 @@ import { revenueBlocker } from '../middleware/revenueBlocker.js';
 import { z } from 'zod';
 import Stripe from 'stripe';
 import { config } from '../config.js';
+import { STRIPE_APP_TAG } from '../domains/finance/stripe.service.js';
 
 const router = Router();
 let stripeInstance: Stripe | null = null;
@@ -58,6 +59,7 @@ router.post('/create-payment-intent', authenticateToken, revenueBlocker, async (
         ),
         shippingAddress: JSON.stringify(shippingAddress),
         orderType: 'print_order',
+        app: STRIPE_APP_TAG,
       },
       receipt_email: email || user.email,
     });
@@ -104,8 +106,10 @@ router.post('/checkout', authenticateToken, revenueBlocker, async (req: AuthRequ
       metadata: {
         userId: user.id,
         orderType: 'print_order',
-        shippingAddress: JSON.stringify(shipping_address),
-        printFileName: print_file_name
+        // Stripe rejects metadata values over 500 characters; the full address is on our order row.
+        shippingAddress: JSON.stringify(shipping_address ?? {}).slice(0, 500),
+        printFileName: String(print_file_name ?? '').slice(0, 200),
+        app: STRIPE_APP_TAG
       }
     });
 
@@ -159,7 +163,7 @@ router.get('/order-by-session/:sessionId', authenticateToken, async (req: AuthRe
       cart: JSON.parse(order.cart),
       shippingAddress: JSON.parse(order.shippingaddress),
       status: order.status,
-      date: order.created_at
+      date: order.createdAt
     });
   } catch (error: any) {
     console.error('Get order error', error);
@@ -204,8 +208,8 @@ router.post('/orders', authenticateToken, revenueBlocker, async (req: AuthReques
         1,
         'print_order',
         'user',
-        user.id,
-        `Profit ${profit.toFixed(2)}, Revenue ${ourRevenue.toFixed(2)}`,
+        null, // targetid is an integer column; user ids are text
+        `User ${user.id}: Profit ${profit.toFixed(2)}, Revenue ${ourRevenue.toFixed(2)}`,
       ]
     );
 
@@ -225,13 +229,17 @@ router.post('/orders', authenticateToken, revenueBlocker, async (req: AuthReques
 
 router.post('/buy-ticket', authenticateToken, async (req: AuthRequest, res) => {
   const { eventId, tickets } = req.body;
+  const quantity = Number(tickets);
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > 20) {
+    return res.status(400).json({ error: 'Choose between 1 and 20 tickets' });
+  }
   
   const event = await get<any>('SELECT * FROM events WHERE id = ?', [eventId]);
   if (!event) {
     return res.status(404).json({ error: 'Event not found' });
   }
   
-  if (event.tickets_available < tickets) {
+  if (!(event.ticketsAvailable >= quantity)) {
     return res.status(400).json({ error: 'Not enough tickets available' });
   }
   
@@ -249,7 +257,7 @@ router.post('/buy-ticket', authenticateToken, async (req: AuthRequest, res) => {
         },
         unit_amount: Math.round(event.price * 100),
       },
-      quantity: tickets,
+      quantity,
     }],
     mode: 'payment',
     success_url: `${config.APP_URL}/events/success?session_id={CHECKOUT_SESSION_ID}`,
@@ -257,8 +265,9 @@ router.post('/buy-ticket', authenticateToken, async (req: AuthRequest, res) => {
     metadata: {
       userId: req.user?.id,
       eventId: eventId.toString(),
-      tickets: tickets.toString(),
-      orderType: 'event_ticket'
+      tickets: String(quantity),
+      orderType: 'event_ticket',
+      app: STRIPE_APP_TAG
     }
   });
   
@@ -292,7 +301,7 @@ router.get('/admin/stats', authenticateAdmin, async (req: AuthRequest, res) => {
     `);
     
     const recentOrders = await all(`
-      SELECT p.*, u.name as userName
+      SELECT p.*, u.name as "userName"
       FROM printorders p
       JOIN users u ON p.userid = u.id
       ORDER BY p.created_at DESC
@@ -316,7 +325,7 @@ router.get('/admin/stats', authenticateAdmin, async (req: AuthRequest, res) => {
 router.get('/admin/orders', authenticateAdmin, async (req: AuthRequest, res) => {
   try {
     const orders = await all(`
-      SELECT p.*, u.name as userName
+      SELECT p.*, u.name as "userName"
       FROM printorders p
       JOIN users u ON p.userid = u.id
       ORDER BY p.created_at DESC

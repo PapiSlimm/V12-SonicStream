@@ -11,11 +11,13 @@
  */
 import { Router } from 'express';
 import crypto from 'crypto';
-import { run, get } from '../../db.js';
+import jwt from 'jsonwebtoken';
+import { run, get, transaction } from '../../db.js';
 import { AppError } from '../../middleware/error.js';
 import { JWTService } from './jwt.service.js';
 import { authenticateToken, AuthRequest } from './auth.js';
 import { config } from '../../config.js';
+import { notifyHub } from '../../ecosystem/hub.js';
 import { sendEmail } from '../social/notification.service.js';
 
 const router = Router();
@@ -82,37 +84,101 @@ async function sendVerificationEmail(to: string, name: string, token: string): P
   await sendEmail(to, 'Confirm your SonicStream email', html);
 }
 
+/* ── password reset (2026-12-30) ──────────────────────────────────────────
+   The link carries a token signed with JWT_SECRET plus the CURRENT password hash. Changing the password
+   changes the key, so a link works once, expires in an hour, and is useless as a login token. */
+const resetKey = (passwordHash: string | null | undefined) => `${config.JWT_SECRET}:reset:${passwordHash ?? ''}`;
+const siteBase = () => (config.APP_URL && !config.APP_URL.includes('localhost')) ? config.APP_URL.replace(/\/+$/, '') : 'https://v12sonicstream.com';
+
+export const createResetToken = (user: { id: string; password?: string | null }) =>
+  jwt.sign({ sub: user.id }, resetKey(user.password), { expiresIn: '1h', audience: 'password-reset' });
+
+async function sendResetEmail(user: { id: string; email: string; password?: string | null }) {
+  const link = `${siteBase()}/reset-password?token=${encodeURIComponent(createResetToken(user))}`;
+  await sendEmail(user.email, 'Reset your SonicStream password', `
+    <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:520px;margin:0 auto;background:#0b0f1a;color:#e5e7eb;border-radius:16px;padding:28px">
+      <h1 style="font-size:22px;color:#fff;margin:0 0 12px">Choose a new password</h1>
+      <p style="color:#9ca3af;line-height:1.6">Use the button below to set your SonicStream password. The link works once and expires in one hour.</p>
+      <a href="${link}" style="display:inline-block;margin:18px 0;background:#10b981;color:#06251b;font-weight:800;text-decoration:none;padding:14px 22px;border-radius:12px">Set my password</a>
+      <p style="color:#6b7280;font-size:12px;line-height:1.6">Or paste this link into your browser:<br>${link}</p>
+      <p style="color:#6b7280;font-size:12px">If you didn't ask for this, ignore this email. Your password has not changed.</p>
+    </div>`);
+}
+
+/* ── POST /api/auth/forgot-password ─────────────────────────────────────── */
+router.post('/forgot-password', async (req, res) => {
+  const mail = String(req.body?.email || '').trim().toLowerCase();
+  const user = mail ? await get<any>('SELECT id, email, password FROM users WHERE LOWER(email) = ?', [mail]) : undefined;
+  if (user) sendResetEmail(user).catch((e: any) => console.error('[reset-password] send failed:', e?.message));
+  // Same answer either way, so this cannot be used to find out who has an account.
+  res.json({ success: true });
+});
+
+/* ── POST /api/auth/reset-password ──────────────────────────────────────── */
+router.post('/reset-password', async (req, res) => {
+  const { token, password } = req.body || {};
+  if (!password || String(password).length < 8) throw new AppError('Password must be at least 8 characters', 400);
+  const badLink = () => new AppError('This link has expired or was already used. Request a new one.', 400);
+
+  const claimed: any = jwt.decode(String(token || ''));
+  const user = typeof claimed?.sub === 'string' ? await get<any>('SELECT * FROM users WHERE id = ?', [claimed.sub]) : undefined;
+  if (!user) throw badLink();
+  try { jwt.verify(String(token), resetKey(user.password), { audience: 'password-reset' }); } catch { throw badLink(); }
+
+  // Opening the emailed link also proves they own the address.
+  await run('UPDATE users SET password = ?, email_verified = 1, email_verify_token = NULL WHERE id = ?', [await hashPassword(String(password)), user.id]);
+  res.json({ ...issueTokens(user.id, user.email), user: publicUser({ ...user, emailVerified: 1 }) });
+});
+
+/** Credit whoever's referral link this person joined through. Never blocks a sign-up. */
+async function recordReferral(code: unknown, newUserId: string) {
+  const clean = String(code || '').trim().toLowerCase();
+  if (!/^[a-z0-9_-]{3,30}$/.test(clean)) return;
+  await transaction(async (tx: any) => {
+    const affiliate = await tx.get('SELECT id AS "id", tenantId AS "tenantId", userId AS "userId" FROM affiliates WHERE code = ?', [clean]);
+    if (!affiliate || affiliate.userId === newUserId) return;
+    const r = await tx.run(
+      `INSERT INTO referrals (id, tenantId, affiliateId, referredUserId, status, subscriptionTier)
+       VALUES (?, ?, ?, ?, 'active', 'free') ON CONFLICT (id) DO NOTHING`,
+      [`ref_${newUserId}`, affiliate.tenantId || 'default', affiliate.id, newUserId]
+    );
+    if (r.changes) await tx.run('UPDATE affiliates SET referralCount = COALESCE(referralCount, 0) + 1 WHERE id = ?', [affiliate.id]);
+  });
+}
+
 /* ── POST /api/auth/register ───────────────────────────────────────────── */
 router.post('/register', async (req, res) => {
-  const { email, password, name, userType } = req.body || {};
+  const { email, password, name, userType, ref } = req.body || {};
   const mail = String(email || '').trim().toLowerCase();
   if (!mail || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) throw new AppError('A valid email is required', 400);
   if (!password || String(password).length < 8) throw new AppError('Password must be at least 8 characters', 400);
 
-  const existing = await get<any>('SELECT id, password FROM users WHERE LOWER(email) = ?', [mail]);
+  const existing = await get<any>('SELECT id, email, password FROM users WHERE LOWER(email) = ?', [mail]);
   if (existing && existing.password) throw new AppError('An account with this email already exists — log in instead', 409);
+
+  if (existing) {
+    // An old account with no password. Setting one here would hand it to anyone who knows the address,
+    // so the owner has to come through their inbox.
+    sendResetEmail(existing).catch((e: any) => console.error('[reset-password] send failed:', e?.message));
+    throw new AppError('This email already has an account. We sent you a link to set your password.', 409);
+  }
 
   const hash = await hashPassword(String(password));
   const displayName = String(name || mail.split('@')[0]).slice(0, 80);
-  const safeType = ['creator', 'artist', 'business', 'venue'].includes(userType) ? userType : 'creator';
+  const safeType = ['creator', 'artist', 'organizer', 'business', 'church', 'venue'].includes(userType) ? userType : 'creator';
 
   const verifyToken = crypto.randomUUID().replace(/-/g, '');
-  let uid: string;
-  if (existing) {
-    // Account pre-created by an old Firebase sync — claim it by setting a password.
-    uid = existing.id;
-    await run('UPDATE users SET password = ?, name = COALESCE(name, ?), email_verified = 0, email_verify_token = ? WHERE id = ?', [hash, displayName, verifyToken, uid]);
-  } else {
-    uid = 'u_' + crypto.randomUUID().replace(/-/g, '');
-    await run(
-      `INSERT INTO users (id, email, name, password, user_type, is_pro, subscription_tier, email_verified, email_verify_token, onboarded)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [uid, mail, displayName, hash, safeType, false, 'free', false, verifyToken, 0]
-    );
-  }
+  const uid = 'u_' + crypto.randomUUID().replace(/-/g, '');
+  await run(
+    `INSERT INTO users (id, email, name, password, user_type, is_pro, subscription_tier, email_verified, email_verify_token, onboarded)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [uid, mail, displayName, hash, safeType, false, 'free', false, verifyToken, 0]
+  );
+  await recordReferral(ref, uid).catch((e: any) => console.error('[referral] not recorded:', e?.message));
   // Non-blocking: send a confirm-your-email link. Registration returns success
   // regardless of SMTP state, so a mail hiccup never blocks signup or purchase.
   sendVerificationEmail(mail, displayName, verifyToken).catch((e: any) => console.error('[verify-email] send failed:', e?.message));
+  notifyHub('sonicstream.member.joined', { memberType: safeType, referred: !!ref });
   const user = await get<any>('SELECT * FROM users WHERE id = ?', [uid]);
   res.status(201).json({ ...issueTokens(uid, mail), user: publicUser(user) });
 });

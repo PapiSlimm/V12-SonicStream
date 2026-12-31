@@ -35,7 +35,7 @@ export const revenueBlocker = async (req: AuthRequest, res: Response, next: Next
     }
 
     // 3. Require 60 days of approved content history
-    const contentProof = await get<{ first_approval: string }>(`
+    const contentProof = await get<{ firstApproval: string }>(`
       SELECT MIN(created_at) as first_approval
       FROM tracks 
       WHERE user_id = ? AND moderation_status = 'approved' AND status = 'live'

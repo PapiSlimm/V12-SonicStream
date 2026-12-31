@@ -59,7 +59,7 @@ async function ensureCuratorsSeeded() {
 // Mock curator database seeding (triggered manually or auto)
 router.post('/seed-curators', authenticateToken, async (req: AuthRequest, res) => {
   const user = await get<any>('SELECT user_type FROM users WHERE id = ?', [req.user?.id]);
-  if (user?.user_type !== 'admin') {
+  if (user?.userType !== 'admin') {
     throw new AppError('Admin only', 403);
   }
 
@@ -105,7 +105,7 @@ router.post('/playlist-pitch', authenticateToken, async (req: AuthRequest, res) 
     const prompt = `
     Write a personalized playlist pitch email for ${curator.name} (${curator.genre} curator, ${curator.followers.toLocaleString()} followers).
     
-    Track: "${track.title}" by ${track.artist_name}
+    Track: "${track.title}" by ${(track as any).artistName}
     Genre: ${track.genre}
     Vibe: ${track.mood || 'energetic indie'}
     Match: Perfect for your ${curator.genre} playlist.
@@ -141,7 +141,7 @@ router.post('/playlist-pitch', authenticateToken, async (req: AuthRequest, res) 
 
     // High fidelity template-based fallback pitch if no AI keys are configured
     if (!pitchText) {
-      pitchText = `Hey team ${curator.name},\n\nI'm a massive fan of your curated selections in the ${curator.genre} scene! I wanted to share my new track "${track.title}" (produced under ${track.artist_name}). It has a distinct ${track.mood || 'vibrant'} vibe that perfectly aligns with your playlist followers look for. Hope you love it and consider it for a spot!\n\nBest,\n${track.artist_name}`;
+      pitchText = `Hey team ${curator.name},\n\nI'm a massive fan of your curated selections in the ${curator.genre} scene! I wanted to share my new track "${track.title}" (produced under ${(track as any).artistName}). It has a distinct ${track.mood || 'vibrant'} vibe that perfectly aligns with your playlist followers look for. Hope you love it and consider it for a spot!\n\nBest,\n${(track as any).artistName}`;
     }
     
     return {

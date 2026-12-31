@@ -10,9 +10,9 @@ router.get('/', authenticateToken, async (req: AuthRequest, res) => {
     const assets = assetsSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
     
     // Filter by user tier
-    const userTier = req.user?.subscription_tier || 'free';
+    const userTier = req.user?.subscriptionTier || 'free';
     const filteredAssets = assets.filter((asset: any) => {
-      if (userTier === 'pro') return true;
+      if (userTier === 'pro' || userTier === 'enterprise') return true;
       if (userTier === 'visionary' && asset.required_tier === 'visionary') return true;
       return false;
     });

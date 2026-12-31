@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { run, get } from '../db.js';
+import { all, run, get } from '../db.js';
 import { authenticateToken, AuthRequest } from '../domains/identity/auth.js';
 import { enforceTenantIsolation } from '../middleware/tenantIsolation.js';
 import { AuditService } from '../services/AuditService.js';

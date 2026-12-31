@@ -152,7 +152,7 @@ router.post('/:id/tracks', authenticateToken, async (req: AuthRequest, res) => {
   if (!collab || collab.role === 'viewer') throw new AppError('Access denied', 403);
 
   // Get current max position
-  const lastTrack = await get('SELECT MAX(position) as maxPos FROM playlist_tracks WHERE playlist_id = ?', [id]);
+  const lastTrack = await get('SELECT MAX(position) as "maxPos" FROM playlist_tracks WHERE playlist_id = ?', [id]);
   const position = (lastTrack?.maxPos || 0) + 1;
 
   try {

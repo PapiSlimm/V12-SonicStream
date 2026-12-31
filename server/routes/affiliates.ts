@@ -34,7 +34,7 @@ export function calculateTierRate(referralCount: number): number {
 router.get('/account', authenticateToken, async (req: AuthRequest, res) => {
   try {
     const userId = req.user!.id;
-    const affiliate = await get('SELECT * FROM affiliates WHERE userId = ?', [userId]);
+    const affiliate = await get(`SELECT id AS "id", tenantId AS "tenantId", userId AS "userId", code AS "code", referralCount AS "referralCount", earningsCents AS "earningsCents", payoutAddress AS "payoutAddress", created_at AS "createdAt" FROM affiliates WHERE userId = ?`, [userId]);
 
     if (!affiliate) {
       return res.json({ registered: false });
@@ -51,7 +51,7 @@ router.get('/account', authenticateToken, async (req: AuthRequest, res) => {
       earningsCents: (affiliate as any).earningsCents || 0,
       payoutAddress: (affiliate as any).payoutAddress || '',
       currentRate,
-      createdAt: (affiliate as any).created_at,
+      createdAt: (affiliate as any).createdAt,
     });
   } catch (error: any) {
     res.status(500).json({ error: error.message });
@@ -65,7 +65,7 @@ router.post('/register', authenticateToken, async (req: AuthRequest, res) => {
     const { code, payoutAddress, tenantId } = registerAffiliateSchema.parse(req.body);
 
     // Check if code is already taken
-    const existing = await get('SELECT id FROM affiliates WHERE code = ?', [code]);
+    const existing = await get('SELECT id FROM affiliates WHERE code = ?', [code.toLowerCase()]);
     if (existing) {
       return res.status(400).json({ error: 'Referral code already taken' });
     }
@@ -84,7 +84,7 @@ router.post('/register', authenticateToken, async (req: AuthRequest, res) => {
       [id, effectiveTenantId, userId, code.toLowerCase(), 0, 0, payoutAddress || null]
     );
 
-    res.status(211).json({
+    res.status(201).json({
       id,
       code: code.toLowerCase(),
       referralCount: 0,
@@ -126,7 +126,7 @@ router.post('/commission-trigger', authenticateToken, async (req: AuthRequest, r
   try {
     const { code, referredUserId, subscriptionTier, tenantId } = logReferralSchema.parse(req.body);
 
-    const affiliate = await get('SELECT * FROM affiliates WHERE code = ?', [code.toLowerCase()]);
+    const affiliate = await get(`SELECT id AS "id", tenantId AS "tenantId", userId AS "userId", code AS "code", referralCount AS "referralCount", earningsCents AS "earningsCents", payoutAddress AS "payoutAddress", created_at AS "createdAt" FROM affiliates WHERE code = ?`, [code.toLowerCase()]);
     if (!affiliate) {
       return res.status(404).json({ error: 'Affiliate code not found' });
     }
