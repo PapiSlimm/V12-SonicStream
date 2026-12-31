@@ -27,7 +27,7 @@ describe.skipIf(!url)('joining and paying on Postgres', () => {
     Object.assign(process.env, {
       DATABASE_URL: url, STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_WEBHOOK_SECRET: SECRET,
       STRIPE_PRICE_PRO_MONTHLY: 'price_pro', STRIPE_PRICE_STAR_MONTHLY: 'price_star', APP_URL: 'https://app.test',
-      JWT_SECRET: 'x'.repeat(48), JWT_REFRESH_SECRET: 'y'.repeat(48),
+      FOUNDER_SEATS: '0', JWT_SECRET: 'x'.repeat(48), JWT_REFRESH_SECRET: 'y'.repeat(48),
     });
     ({ db } = await import('../../db.js'));
     const { initDB } = await import('../../db.js');
@@ -89,6 +89,21 @@ describe.skipIf(!url)('joining and paying on Postgres', () => {
       expect(back.status).toBe(200);
       expect(back.body.user).toMatchObject({ id: m.id, onboarded: 1, subscriptionTier: 'free' });
       expect(sent.some(e => e.to === m.email && /Confirm/.test(e.subject))).toBe(true);
+    });
+
+    it('while founder seats last a new member gets Pro free, and keeps it after buying and cancelling', async () => {
+      const taken = Number((await db.get('SELECT COUNT(*) AS n FROM users WHERE founder = 1')).n);
+      process.env.FOUNDER_SEATS = String(taken + 1);
+      try {
+        const m = await join();
+        expect(m.user).toMatchObject({ subscriptionTier: 'pro', onboarded: 1 });
+        expect((await join()).user.subscriptionTier).toBe('free'); // that was the last seat
+        await call('POST', '/api/billing/select-free', {}, m.token);
+        expect((await user(m.id)).subscriptionTier).toBe('pro');
+        await db.run("UPDATE users SET subscription_tier = 'enterprise', stripe_subscription_id = 'sub_founder' WHERE id = ?", [m.id]);
+        expect((await hook('customer.subscription.deleted', { id: 'sub_founder', customer: 'cus_f', metadata: { app: 'sonicstream', userId: m.id } })).status).toBe(200);
+        expect((await user(m.id)).subscriptionTier).toBe('pro');
+      } finally { process.env.FOUNDER_SEATS = '0'; }
     });
 
     it('every member type offered on the form is kept', async () => {

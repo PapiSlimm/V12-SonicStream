@@ -83,7 +83,7 @@ router.post('/upgrade', authenticateToken, async (req: AuthRequest, res) => {
   if (tier !== 'free') return res.status(402).json({ error: 'Paid plans require verified checkout', upgrade_url: '/pricing' });
   const current = await get<any>('SELECT stripe_subscription_id FROM users WHERE id = ?', [req.user?.id]);
   if (current?.stripeSubscriptionId) return res.status(409).json({ error: 'Manage your existing subscription in the billing portal' });
-  await run("UPDATE users SET subscription_tier = 'free', is_pro = 0, subscription_status = 'active' WHERE id = ?", [req.user?.id]);
+  await run("UPDATE users SET subscription_tier = CASE WHEN COALESCE(founder, 0) = 1 THEN 'pro' ELSE 'free' END, is_pro = COALESCE(founder, 0), subscription_status = 'active' WHERE id = ?", [req.user?.id]);
   res.json({ success: true, tier: 'free' });
 });
 
