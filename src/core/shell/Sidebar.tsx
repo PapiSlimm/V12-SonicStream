@@ -1,4 +1,5 @@
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { toast } from 'react-hot-toast';
 import { motion } from 'framer-motion';
 import { 
   MAIN_NAV_ITEMS, 
@@ -15,7 +16,8 @@ import { ChevronLeft, ChevronRight, LogOut, LayoutDashboard } from 'lucide-react
 
 export const Sidebar = () => {
   const location = useLocation();
-  const { sidebarOpen, toggleSidebar } = useLayoutStore();
+  const navigate = useNavigate();
+  const { sidebarOpen, toggleSidebar, setSidebarOpen } = useLayoutStore();
   const { user, logout } = useAuth();
 
   const NavLink = ({ item }: { item: any }) => {
@@ -29,6 +31,7 @@ export const Sidebar = () => {
     return (
       <Link
         to={item.path}
+        onClick={() => { if (window.innerWidth < 768) setSidebarOpen(false); }}
         className={cn(
           "flex items-center gap-4 px-4 py-3 rounded-2xl transition-all group relative",
           isActive 
@@ -60,7 +63,7 @@ export const Sidebar = () => {
     <motion.aside
       initial={false}
       animate={{ width: sidebarOpen ? 280 : 88 }}
-      className="h-screen sticky top-0 bg-black/40 backdrop-blur-3xl border-r border-white/5 flex flex-col z-50"
+      className={cn("h-screen sticky top-0 max-md:fixed max-md:left-0 max-md:bg-black/95 bg-black/40 backdrop-blur-3xl border-r border-white/5 flex flex-col z-50", !sidebarOpen && "max-md:hidden")}
     >
       {/* Logo Section */}
       <div className="p-6 flex items-center justify-between">
@@ -132,7 +135,7 @@ export const Sidebar = () => {
 
         {user && (
           <button 
-            onClick={() => logout()}
+            onClick={() => { void logout(); navigate('/'); toast.success('You are signed out.'); }}
             className="w-full flex items-center gap-4 px-4 py-3 rounded-2xl text-zinc-400 hover:text-red-400 hover:bg-red-500/5 transition-all group"
           >
             <LogOut size={20} className="shrink-0 group-hover:rotate-12 transition-transform" />

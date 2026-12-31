@@ -51,7 +51,7 @@ export const AppShell = ({ children }: { children: React.ReactNode }) => {
         </ErrorBoundary>
         
         <main id="app-shell-content-container" className="flex-1 overflow-y-auto scrollbar-hide">
-          <div className="max-w-[1600px] mx-auto p-8">
+          <div className="max-w-[1600px] mx-auto p-4 md:p-8">
             <AnimatePresence mode="wait">
               <motion.div
                 key={window.location.pathname}
