@@ -22,6 +22,7 @@ import crypto from 'crypto';
 import { Router, type Request, type Response, type NextFunction } from 'express';
 import { verifyServiceToken, signServiceToken, EcosystemAuthError, httpStatusFor, type ServiceClaims } from '../ecosystem/bus.js';
 import { verifyWebhook, WebhookError, SIGNATURE_HEADER } from '../ecosystem/webhooks.js';
+import { rejectReason } from '../ecosystem/v12os.js';
 import { authenticateToken, type AuthRequest } from '../domains/identity/auth.js';
 import { JWTService } from '../domains/identity/jwt.service.js';
 import { notify } from '../domains/social/notification.service.js';
@@ -153,6 +154,21 @@ router.post('/handoff', requireServiceToken('user:handoff'), async (req: EcoRequ
   }
   const token = JWTService.generateToken({ uid: user.id, email: user.email, type: 'access' }, '7d');
   res.json({ ok: true, token, user: { id: user.id, email: user.email, name: user.name }, created });
+});
+
+/** V12 OS → SonicStream, over V12 OS's signed transit bus. Read-only: it answers with totals and changes nothing. */
+router.post(['/v12-os', '/v12-os/*'], async (req, res) => {
+  const reason = rejectReason(req.headers, req.body || {});
+  if (reason) return res.status(reason === 'channel-not-established' ? 503 : 401).json({ dropped: true, reason });
+  const n = async (sql: string) => Number((await get<any>(sql))?.n ?? 0);
+  res.json({
+    ok: true, app: SELF_ID, correlation: req.headers['x-v12-correlation'], time: new Date().toISOString(),
+    totals: {
+      members: await n('SELECT COUNT(*) AS n FROM users'),
+      activeSubscriptions: await n("SELECT COUNT(*) AS n FROM users WHERE subscription_status = 'active'"),
+      completedSales: await n("SELECT COUNT(*) AS n FROM bst_sales WHERE status = 'completed'"),
+    },
+  });
 });
 
 /* ── Creator → RadiusIQ: promote one of MY events to people nearby ─────────── */

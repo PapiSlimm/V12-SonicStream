@@ -94,7 +94,7 @@ import analyticsRouter from './server/routes/analytics.js';
 import brainRouter from './server/routes/brain.js';
 import legalRouter, { ingestionFirewall } from './server/routes/legal.js';
 import { StripeService } from './server/domains/finance/stripe.service.js';
-import { logHubCheck } from './server/ecosystem/hub.js';
+import { logEcosystemCheck } from './server/ecosystem/hub.js';
 import stripeWebhookRouter from './server/routes/webhooks.js';
 import marketplaceRouter from './server/routes/marketplace.js';
 import tenantRouter from './server/routes/tenants.js';
@@ -1412,7 +1412,7 @@ async function startServer(): Promise<void> {
 
   httpServer.listen(PORT, '0.0.0.0', () => {
     void StripeService.logStartupCheck(config.APP_URL);
-    void logHubCheck();
+    void logEcosystemCheck();
     logger.info(`Server listening on port ${PORT} [${config.NODE_ENV}] (Active Role: "${role}")`);
 
     // BST autopilot (opt-in, draft-only; publishing stays human). Armed only
