@@ -161,7 +161,7 @@ export const AiJobsFeeDashboard: React.FC = () => {
                 onChange={(e) => setSelectedJobType(e.target.value as any)}
                 className="w-full bg-black/40 border border-white/5 rounded-xl px-4 py-3 outline-none text-zinc-200 focus:border-emerald-500 text-sm"
               >
-                <option value="mastering">Audio AI Mastering (Stereographical Limiters)</option>
+                <option value="mastering">Audio AI Mastering (Stereo Limiter)</option>
                 <option value="cover_art">Cover Art (Text-To-Image Diffusion Model)</option>
                 <option value="video_segment">Active Video Rendering (Temporal Frames)</option>
                 <option value="lyrics_generation">Structural Lyric Assistant (LLM Lyricist)</option>
