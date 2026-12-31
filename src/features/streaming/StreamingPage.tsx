@@ -1,3 +1,4 @@
+import { NO_ARTWORK } from '../../shared/placeholder';
 import { useState, useEffect } from 'react';
 import { Music, Play, Pause, MoreVertical, RefreshCw, Radio, SkipBack, SkipForward, Volume2, Heart, Share2, Star, Plus, Activity } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -10,7 +11,6 @@ import { useArtists, useTracks } from '../../hooks/useApi';
 import { soundEngine } from '../../services/soundEngine';
 import { api } from '../../api';
 import toast from 'react-hot-toast';
-import { RadioHub } from './RadioHub';
 import { useNavigate } from 'react-router-dom';
 
 export const StreamingPage = () => {
@@ -23,7 +23,6 @@ export const StreamingPage = () => {
   const [isRadioActive, setIsRadioActive] = useState(false);
   const [isLoadingRadio, setIsLoadingRadio] = useState(false);
   const [activeCategory, setActiveCategory] = useState('all');
-  const [activeTab, setActiveTab] = useState<'streaming' | 'radio'>('streaming');
   const [showVisualizer, setShowVisualizer] = useState(false);
 
   useEffect(() => {
@@ -85,7 +84,7 @@ export const StreamingPage = () => {
         toast.success(`Starting ${artistName} Radio`);
       } else {
         // Fallback to local filtering if API fails
-        const similarTracks = tracks.filter(t => t.displayArtistName !== artistName && (t.genre === currentTrack?.genre || Math.random() > 0.5));
+        const similarTracks = tracks.filter(t => t.displayArtistName !== artistName && t.genre === currentTrack?.genre);
         if (similarTracks.length > 0) {
           playTrack(similarTracks[0]);
           toast.success(`Starting ${artistName} Radio (Local)`);
@@ -105,27 +104,6 @@ export const StreamingPage = () => {
           <div className="space-y-2">
             <h2 className="text-4xl font-bold tracking-tight">Streaming</h2>
             <p className="text-zinc-400">Listen to the latest releases from SonicStream artists.</p>
-          </div>
-          <div className="flex items-center gap-2 bg-zinc-900/50 p-1.5 rounded-2xl border border-white/5 h-fit mt-auto">
-            <button
-              onClick={() => setActiveTab('streaming')}
-              className={cn(
-                "px-6 py-2 rounded-xl text-sm font-bold transition-all",
-                activeTab === 'streaming' ? "bg-white text-black" : "text-zinc-500 hover:text-white"
-              )}
-            >
-              Explore
-            </button>
-            <button
-              onClick={() => setActiveTab('radio')}
-              className={cn(
-                "px-6 py-2 rounded-xl text-sm font-bold transition-all flex items-center gap-2",
-                activeTab === 'radio' ? "bg-zinc-700 text-white" : "text-zinc-500 hover:text-white"
-              )}
-            >
-              <Radio size={14} />
-              Radio Hub
-            </button>
           </div>
         </div>
         <div className="flex items-center gap-4">
@@ -154,10 +132,7 @@ export const StreamingPage = () => {
         </div>
       </header>
 
-      {activeTab === 'radio' ? (
-        <RadioHub />
-      ) : (
-        <>
+      <>
           {/* Categories */}
       <div className="flex gap-2 overflow-x-auto no-scrollbar pb-2">
         {categories.map(cat => (
@@ -195,7 +170,7 @@ export const StreamingPage = () => {
             >
               <div className="w-20 h-20 bg-zinc-800 rounded-full mx-auto overflow-hidden border-2 border-white/5 group-hover:border-emerald-500/50 transition-all">
                 <img 
-                  src={artist.avatarUrl || `https://picsum.photos/seed/${artist.id}/200/200`} 
+                  src={artist.avatarUrl || NO_ARTWORK} 
                   alt={artist.name} 
                   className="w-full h-full object-cover"
                 />
@@ -293,7 +268,7 @@ export const StreamingPage = () => {
                   ) : (
                     <>
                       <img 
-                        src={currentTrack.coverUrl || `https://picsum.photos/seed/${currentTrack.id}/600/600`} 
+                        src={currentTrack.coverUrl || NO_ARTWORK} 
                         alt={currentTrack.title} 
                         className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700"
                         referrerPolicy="no-referrer"
@@ -410,7 +385,6 @@ export const StreamingPage = () => {
         </div>
       </div>
     </>
-  )}
 </div>
 );
 };

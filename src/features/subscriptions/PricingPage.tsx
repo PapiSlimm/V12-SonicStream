@@ -35,14 +35,14 @@ export const PricingPage = () => {
       });
       
       if (!response.ok) {
-        throw new Error('Simulation failed');
+        throw new Error('Plan change failed');
       }
 
       await refreshUser();
       setUpgradeMessage(`Successfully unlocked ${tierId.toUpperCase()}! Your Creator OS capabilities have been upgraded.`);
     } catch (error) {
       console.error(error);
-      setUpgradeMessage('Demo plan active! Local state updated for preview.');
+      setUpgradeMessage('Your plan could not be changed. You have not been charged.');
     } finally {
       setUpgradeLoading(null);
       setTimeout(() => setUpgradeMessage(null), 5000);

@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom';
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
@@ -12,19 +13,14 @@ import {
   Image as ImageIcon
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { api } from '../../api';
 import { cn } from '../../utils/cn';
 import { FEATURES } from '../../core/featureFlags';
 import { SonicMotionStudio } from './SonicMotionStudio';
 import { FontExplorer } from './FontExplorer';
-import { AnimationShowcase } from './AnimationShowcase';
 import { TemplateLibrary } from './TemplateLibrary';
 import { EditingPresets } from './EditingPresets';
-import { VideoEditor } from './VideoEditor';
 import { CoverArtGenerator } from './CoverArtGenerator';
 import { AIMasteringTool } from '../mastering/AIMasteringTool';
-import { TrackSeparator } from './TrackSeparator';
-import { MusicGenerator } from '../studio/MusicGenerator';
 import { LyricsAssistant } from './LyricsAssistant';
 import { SongGenerator } from './SongGenerator';
 import { VideoRefinementStudio } from './VideoRefinementStudio';
@@ -32,33 +28,19 @@ import { AiJobsFeeDashboard } from './AiJobsFeeDashboard';
 
 export const AIToolsHub = () => {
   const { user, isStar, isVisionary, isPro, isEnterprise, isCreatorTier, isAdmin } = useAuth();
-  const [activeTool, setActiveTool] = useState<'motion' | 'fonts' | 'showcase' | 'templates' | 'presets' | 'editor' | 'cover' | 'mastering' | 'separator' | 'melody' | 'lyrics' | 'refinement' | 'ai_jobs_fees'>('mastering');
+  const [activeTool, setActiveTool] = useState<'motion' | 'fonts' | 'templates' | 'presets' | 'cover' | 'mastering' | 'lyrics' | 'refinement' | 'ai_jobs_fees'>('mastering');
   
   const isPaid = isStar || isCreatorTier || isVisionary || isPro || isEnterprise || isAdmin;
 
-  const handleUpgrade = async (newTier: string) => {
-    if (newTier !== 'free') { window.location.href = '/pricing'; return; }
-    try {
-      await api.post<any>('/user/upgrade', { tier: newTier });
-      window.location.reload(); // Refresh to update context
-    } catch (err) {
-      console.error(err);
-    }
-  };
-
   const allTools = [
-    { id: 'showcase', name: 'Showcase', icon: Layers, description: 'Explore AI-generated samples' },
     { id: 'motion', name: 'SonicMotion', icon: Video, description: 'AI Motion Graphics Studio', restricted: !isPaid || isCreatorTier, feature: 'VIDEO' },
-    { id: 'editor', name: 'Video Editor', icon: Sliders, description: 'Advanced AI Video Editing', restricted: (!isPro && !isEnterprise && !isAdmin) || isCreatorTier, feature: 'VIDEO' },
     { id: 'fonts', name: 'Font Explorer', icon: Type, description: 'AI Font Recommendations', restricted: !isPaid || isCreatorTier },
     { id: 'presets', name: 'Presets & Transitions', icon: Zap, description: 'Pro Editing Assets', restricted: (!isPro && !isEnterprise && !isAdmin) || isCreatorTier },
     { id: 'templates', name: 'Templates', icon: Layers, description: 'Pro Video & Music Templates', restricted: (!isPro && !isEnterprise && !isAdmin) || isCreatorTier },
     { id: 'cover', name: 'Cover Art', icon: ImageIcon, description: 'AI Album Artwork Generator', restricted: !isPaid || isCreatorTier },
     { id: 'mastering', name: 'AI Mastering', icon: Sliders, description: 'Neural Audio Mastering', restricted: !isPaid },
-    { id: 'separator', name: 'Track Separator', icon: Sliders, description: 'AI Stem Extraction', restricted: (!isPro && !isEnterprise && !isAdmin) || isCreatorTier },
-    { id: 'melody', name: 'Melody Gen', icon: Sparkles, description: 'AI Melody & Chord Generation', restricted: (!isPro && !isEnterprise && !isAdmin) || isCreatorTier },
     { id: 'lyrics', name: 'Lyrics Assistant', icon: Type, description: 'AI Songwriting & Lyrics', restricted: !isPaid },
-    { id: 'song', name: 'Song Generator', icon: Sparkles, description: 'Full AI Songs with Vocals (MiniMax Music 3.0)', restricted: !isPaid },
+    { id: 'song', name: 'Song Generator', icon: Sparkles, description: 'Full AI Songs with Vocals', restricted: !isPaid },
     { id: 'refinement', name: 'Video Refinement', icon: Video, description: 'AI Video Enhancement Studio', restricted: (!isPro && !isEnterprise && !isAdmin) || isCreatorTier, feature: 'VIDEO' },
     { id: 'ai_jobs_fees', name: 'Neural Jobs & Fee Tracking', icon: Sliders, description: 'Track 5.5% AI sales platform royalty', restricted: !isPaid },
   ];
@@ -80,17 +62,8 @@ export const AIToolsHub = () => {
             AI tools are exclusive to SonicPro and SonicVisionary members. Upgrade your plan to unlock the power of AI.
           </p>
         </div>
-        <button className="px-8 py-4 bg-zinc-700 text-white font-black rounded-2xl hover:bg-zinc-600 transition-all">
-          View Pricing Plans
-        </button>
+        <Link to="/pricing" className="px-8 py-4 bg-zinc-700 text-white font-black rounded-2xl hover:bg-zinc-600 transition-all">View plans</Link>
 
-        <div className="pt-12 border-t border-white/5">
-          <p className="text-xs font-bold text-zinc-500 uppercase tracking-widest mb-4">Demo: Switch Tiers</p>
-          <div className="flex justify-center gap-4">
-            <button onClick={() => handleUpgrade('visionary')} className="px-4 py-2 bg-zinc-800 text-white text-xs font-bold rounded-xl hover:bg-zinc-700">SonicVisionary</button>
-            <button onClick={() => handleUpgrade('pro')} className="px-4 py-2 bg-emerald-500/20 text-emerald-400 text-xs font-bold rounded-xl hover:bg-emerald-500/30">SonicPro</button>
-          </div>
-        </div>
       </div>
     );
   }
@@ -106,14 +79,6 @@ export const AIToolsHub = () => {
           <h1 className="text-5xl font-black text-white tracking-tighter">SonicAI Studio</h1>
           <p className="text-zinc-400">Professional AI tools for modern creators.</p>
           
-          <div className="flex gap-2 mt-4">
-            <button onClick={() => handleUpgrade('free')} className="px-3 py-1 bg-zinc-800 text-zinc-400 text-[10px] font-bold rounded-full hover:text-white">Switch to Free</button>
-            <button onClick={() => handleUpgrade('star')} className="px-3 py-1 bg-zinc-800 text-zinc-400 text-[10px] font-bold rounded-full hover:text-white">Switch to Star</button>
-            <button onClick={() => handleUpgrade('creator')} className="px-3 py-1 bg-zinc-800 text-zinc-400 text-[10px] font-bold rounded-full hover:text-white">Switch to Creator</button>
-            <button onClick={() => handleUpgrade('visionary')} className="px-3 py-1 bg-zinc-800 text-zinc-400 text-[10px] font-bold rounded-full hover:text-white">Switch to Visionary</button>
-            <button onClick={() => handleUpgrade('pro')} className="px-3 py-1 bg-zinc-800 text-zinc-400 text-[10px] font-bold rounded-full hover:text-white">Switch to Pro</button>
-            <button onClick={() => handleUpgrade('enterprise')} className="px-3 py-1 bg-zinc-800 text-zinc-400 text-[10px] font-bold rounded-full hover:text-white">Switch to Enterprise</button>
-          </div>
         </div>
 
         { (isVisionary || isStar) && (
@@ -168,16 +133,12 @@ export const AIToolsHub = () => {
             exit={{ opacity: 0, y: -20 }}
             transition={{ duration: 0.2 }}
           >
-            {activeTool === 'showcase' && <AnimationShowcase />}
             {activeTool === 'motion' && <SonicMotionStudio />}
-            {activeTool === 'editor' && <VideoEditor />}
             {activeTool === 'fonts' && <FontExplorer />}
             {activeTool === 'presets' && <EditingPresets />}
             {activeTool === 'templates' && <TemplateLibrary />}
             {activeTool === 'cover' && <CoverArtGenerator />}
             {activeTool === 'mastering' && <AIMasteringTool />}
-            {activeTool === 'separator' && <TrackSeparator />}
-            {activeTool === 'melody' && <MusicGenerator />}
             {activeTool === 'lyrics' && <LyricsAssistant />}
             {activeTool === 'song' && <SongGenerator />}
             {activeTool === 'refinement' && <VideoRefinementStudio />}

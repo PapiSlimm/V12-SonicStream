@@ -14,7 +14,7 @@ export const MarketingGuides = () => {
     { id: 'how-to-release-music', title: 'How to Release Music Independently', icon: Zap },
     { id: 'get-booked-as-artist', title: 'How to Get Booked for Live Events', icon: Target },
     { id: 'music-distribution-guide', title: 'The Ultimate Creator Commerce Guide', icon: Star },
-    { id: 'grow-fanbase-2026', title: 'Grow Your Fanbase in 2026', icon: BookOpen }
+    { id: 'grow-fanbase-2026', title: 'Grow Your Fanbase', icon: BookOpen }
   ];
 
   const currentTopic = topics.find(t => t.id === topic) || topics[0];
@@ -60,7 +60,7 @@ export const MarketingGuides = () => {
           </Link>
           <div className="flex items-center gap-4 text-emerald-400">
             <currentTopic.icon size={32} />
-            <span className="text-xs font-black uppercase tracking-[0.4em]">Expert Series</span>
+            <span className="text-xs font-black uppercase tracking-[0.4em]">Guide</span>
           </div>
           <h1 className="text-6xl font-black tracking-tighter uppercase leading-none">{currentTopic.title}</h1>
         </div>
@@ -98,7 +98,7 @@ export const MarketingGuides = () => {
           <div className="p-12 bg-white/5 rounded-[40px] border border-white/5 space-y-8 mt-24">
             <div className="space-y-2">
               <h3 className="text-3xl font-black uppercase tracking-tight italic">Ready to Scale?</h3>
-              <p className="text-zinc-500 text-lg">Join 50,000+ artists scaling their career on SonicStream.</p>
+              <p className="text-zinc-500 text-lg">Create your account and put this guide to work.</p>
             </div>
             <div className="flex gap-4">
               <input 
@@ -135,7 +135,7 @@ export const MarketingGuides = () => {
 
           <div className="p-8 bg-emerald-500/5 border border-emerald-500/20 rounded-[32px] space-y-6">
             <h4 className="text-xs font-black uppercase tracking-widest text-emerald-400 font-black">Hire Artists</h4>
-            <p className="text-xs text-zinc-500 font-bold leading-relaxed">Need professional talent for your next project? Browse our curated marketplace of top-tier artists.</p>
+            <p className="text-xs text-zinc-500 font-bold leading-relaxed">Need professional talent for your next project? Browse the artists on SonicStream.</p>
             <Link 
               to="/marketplace"
               className="block w-full bg-zinc-700 text-white py-4 rounded-2xl text-center text-[10px] font-black uppercase tracking-widest hover:bg-zinc-600 transition-all"

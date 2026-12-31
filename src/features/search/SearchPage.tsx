@@ -1,3 +1,4 @@
+import { NO_ARTWORK } from '../../shared/placeholder';
 import { useState, useEffect, useCallback } from 'react';
 import { Search, Music, Users, Zap, Filter, Calendar, MapPin, Play, Sparkles, Globe, Loader2 } from 'lucide-react';
 import { api } from '../../api';
@@ -330,7 +331,7 @@ export const SearchPage = () => {
                   className="group cursor-pointer space-y-4"
                 >
                   <div className="aspect-square bg-zinc-900 rounded-[32px] overflow-hidden relative border border-white/5 group-hover:border-emerald-500/30 transition-all">
-                    <img src={track.coverUrl || 'https://picsum.photos/seed/track/400/400'} alt={track.title} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" loading="lazy" />
+                    <img src={track.coverUrl || NO_ARTWORK} alt={track.title} className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500" loading="lazy" />
                     <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
                       <div className="w-12 h-12 bg-zinc-700 rounded-full flex items-center justify-center text-white">
                         <Play size={24} fill="currentColor" />
@@ -367,7 +368,7 @@ export const SearchPage = () => {
                   className="bg-zinc-900/50 border border-white/5 p-4 rounded-2xl flex items-center gap-4 hover:bg-white/5 transition-all group cursor-pointer"
                 >
                   <div className="w-16 h-16 bg-zinc-800 rounded-xl overflow-hidden shrink-0">
-                    <img src={track.coverUrl || 'https://picsum.photos/seed/track/200/200'} alt={track.title} className="w-full h-full object-cover" loading="lazy" />
+                    <img src={track.coverUrl || NO_ARTWORK} alt={track.title} className="w-full h-full object-cover" loading="lazy" />
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className="font-bold truncate">{track.title}</p>
@@ -396,7 +397,7 @@ export const SearchPage = () => {
                   className="text-center space-y-3 group cursor-pointer"
                 >
                   <div className="aspect-square rounded-full overflow-hidden border-2 border-transparent group-hover:border-emerald-500 transition-all">
-                    <img src={artist.imageUrl || `https://picsum.photos/seed/${artist.id}/200/200`} alt={artist.name} className="w-full h-full object-cover" loading="lazy" />
+                    <img src={artist.imageUrl || NO_ARTWORK} alt={artist.name} className="w-full h-full object-cover" loading="lazy" />
                   </div>
                   <div>
                     <p className="font-bold text-sm">{artist.name}</p>
@@ -423,7 +424,7 @@ export const SearchPage = () => {
                 >
                   <div className="flex items-center gap-6">
                     <div className="w-20 h-20 rounded-2xl overflow-hidden shrink-0">
-                      <img src={event.imageUrl || `https://picsum.photos/seed/${event.id}/200/200`} alt={event.title} className="w-full h-full object-cover" loading="lazy" />
+                      <img src={event.imageUrl || NO_ARTWORK} alt={event.title} className="w-full h-full object-cover" loading="lazy" />
                     </div>
                     <div>
                       <p className="text-xl font-bold">{event.title}</p>

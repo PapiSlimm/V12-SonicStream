@@ -1,3 +1,4 @@
+import { NO_ARTWORK } from '../../../shared/placeholder';
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ShoppingCart, X, ArrowRight, ShieldCheck } from 'lucide-react';
@@ -52,12 +53,12 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ isOpen, onClose, onCheck
                   <div key={item.id} className="flex items-center gap-6 p-4 bg-white/5 rounded-[24px] group border border-white/5">
                     <div className="w-20 h-20 bg-zinc-800 rounded-2xl overflow-hidden shrink-0">
                       <img 
-                        src={item.imageUrl || 'https://picsum.photos/seed/placeholder/100/100'} 
+                        src={item.imageUrl || NO_ARTWORK} 
                         alt={item.name} 
                         className="w-full h-full object-cover" 
                         referrerPolicy="no-referrer" 
                         onError={(e) => {
-                          (e.target as HTMLImageElement).src = 'https://picsum.photos/seed/fallback/100/100';
+                          (e.target as HTMLImageElement).src = NO_ARTWORK;
                         }}
                       />
                     </div>

@@ -1,3 +1,4 @@
+import { NO_ARTWORK } from '../../shared/placeholder';
 import { useState } from 'react';
 import { Sparkles, Loader2, Play, Plus, Music } from 'lucide-react';
 import { api } from '../../api';
@@ -91,7 +92,7 @@ export const AISmartPlaylist = () => {
                 >
                   <div className="w-12 h-12 rounded-xl overflow-hidden flex-shrink-0 relative">
                     <img 
-                      src={track.coverUrl || `https://picsum.photos/seed/${track.id}/200/200`} 
+                      src={track.coverUrl || NO_ARTWORK} 
                       className="w-full h-full object-cover"
                       alt={track.title}
                       referrerPolicy="no-referrer"
