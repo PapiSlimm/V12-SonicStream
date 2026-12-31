@@ -35,7 +35,7 @@ export class RoyaltyService {
     const splits = await db.all<any>(
       `SELECT rs.*, a.user_id 
        FROM rights_splits rs 
-       JOIN artists a ON rs.artist_id = a.id 
+       JOIN artists a ON rs.artist_id = CAST(a.id AS TEXT) 
        WHERE rs.track_id = ?`,
       [params.trackId]
     );

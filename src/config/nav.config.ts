@@ -18,7 +18,6 @@ import {
   Book,
   Users,
   Video,
-  Smartphone,
   LayoutGrid
 } from 'lucide-react';
 
@@ -46,11 +45,9 @@ export const SECONDARY_NAV_ITEMS: NavItem[] = [
 
 export const FEATURE_NAV_ITEMS: NavItem[] = [
   { id: 'live-stream', label: 'Live Broadcast', icon: Video, path: '/live-stream' },
-  { id: 'mobile-app', label: 'Mobile Experience', icon: Smartphone, path: '/mobile' },
   { id: 'site-builder', label: 'Site Builder', icon: Layout, path: '/site-studio', feature: 'SITE_BUILDER' },
   { id: 'ai-studio', label: 'AI Studio', icon: Sparkles, path: '/ai', feature: 'AI_STUDIO' },
   { id: 'growth-tools', label: 'Growth Tools', icon: TrendingUp, path: '/growth', feature: 'AI_STUDIO' },
-  { id: 'ai-acquisition', label: 'AI Lead Acquisition', icon: Users, path: '/acquisition', feature: 'AI_STUDIO' },
   { id: 'bookings', label: 'Bookings', icon: Calendar, path: '/bookings', feature: 'BOOKINGS' },
   { id: 'affiliate', label: 'Affiliates', icon: Users, path: '/affiliate', feature: 'AFFILIATE' },
   { id: 'news', label: 'News Wall', icon: Zap, path: '/news' },

@@ -25,7 +25,7 @@ export const TrackSplitsManager = ({ track }: TrackSplitsManagerProps) => {
   const fetchSplits = async () => {
     setLoading(true);
     try {
-      const data = await apiFetch<any[]>(`/api/v1/finance/royalties/splits/${track.id}`);
+      const data = await apiFetch<any[]>(`/api/royalties/splits/${track.id}`);
       if (data && data.length > 0) {
         setSplits(
           data.map(item => ({
@@ -66,7 +66,7 @@ export const TrackSplitsManager = ({ track }: TrackSplitsManagerProps) => {
     setSplits([
       ...splits,
       {
-        artistId: `art_${Math.random().toString(36).substr(2, 5)}`,
+        artistId: '',
         artistName: '',
         ownershipShare: 0,
         publishingShare: 100,
@@ -99,14 +99,14 @@ export const TrackSplitsManager = ({ track }: TrackSplitsManagerProps) => {
     }
 
     // Validate names are present
-    if (splits.some(item => !item.artistName.trim())) {
-      toast.error('All collaborator names/IDs must be filled out.');
+    if (splits.some(item => !item.artistId.trim())) {
+      toast.error("Give each collaborator's SonicStream email.");
       return;
     }
 
     setLoading(true);
     try {
-      await apiFetch('/api/v1/finance/royalties/splits', {
+      await apiFetch('/api/royalties/splits', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
@@ -122,9 +122,10 @@ export const TrackSplitsManager = ({ track }: TrackSplitsManagerProps) => {
           }))
         })
       });
-      toast.success(`Royalty splits for "${track.title}" successfully persisted.`);
+      toast.success(`Royalty splits for "${track.title}" saved.`);
+      fetchSplits();
     } catch (err: any) {
-      toast.error(err.message || 'Failed to persist rights ownership splits.');
+      toast.error(err.message || 'The splits could not be saved.');
     } finally {
       setLoading(false);
     }
@@ -153,7 +154,7 @@ export const TrackSplitsManager = ({ track }: TrackSplitsManagerProps) => {
 
       <div className="space-y-4">
         <div className="grid grid-cols-12 gap-4 text-[10px] text-zinc-500 uppercase font-black tracking-widest px-2">
-          <div className="col-span-4">Collaborator (Artist / Email)</div>
+          <div className="col-span-4">Collaborator</div>
           <div className="col-span-2 text-center">Ownership %</div>
           <div className="col-span-2 text-center">Publishing %</div>
           <div className="col-span-2 text-center">Mechanical %</div>
@@ -161,14 +162,15 @@ export const TrackSplitsManager = ({ track }: TrackSplitsManagerProps) => {
         </div>
 
         {splits.map((split, idx) => (
-          <div key={idx} className="grid grid-cols-12 gap-4 items-center bg-black/30 p-3 rounded-xl border border-white/5 hover:border-white/10 transition-colors">
+          <div key={`${split.artistName}-${idx}-${splits.length}`} className="grid grid-cols-12 gap-4 items-center bg-black/30 p-3 rounded-xl border border-white/5 hover:border-white/10 transition-colors">
             <div className="col-span-4">
               <Input
-                defaultValue={split.artistName}
-                placeholder="Enter Name / Creator ID"
+                defaultValue={split.artistName || split.artistId}
+                readOnly={!!split.artistName}
+                placeholder="Their SonicStream email"
                 containerClassName="mb-0"
                 className="bg-zinc-900/80 border-white/10 text-sm py-2 px-3 h-9"
-                onChange={(e) => handleUpdateSplit(idx, 'artistName', e.target.value)}
+                onChange={(e) => handleUpdateSplit(idx, 'artistId', e.target.value)}
               />
             </div>
             <div className="col-span-2">

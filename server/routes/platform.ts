@@ -10,7 +10,7 @@
 import { Router } from 'express';
 import { STRIPE_APP_TAG } from '../domains/finance/stripe.service.js';
 import Stripe from 'stripe';
-import { authenticateToken, AuthRequest } from '../domains/identity/auth.js';
+import { authenticateToken, authenticateAdmin, AuthRequest } from '../domains/identity/auth.js';
 import { all, get, run } from '../db.js';
 import { AppError } from '../middleware/error.js';
 import { config } from '../config.js';
@@ -347,19 +347,19 @@ router.post('/verification', authenticateToken, async (req: AuthRequest, res) =>
   await run("UPDATE users SET verification_status = 'pending' WHERE id = ?", [uid(req)]).catch(() => {});
   res.json({ id: r.lastID, success: true });
 });
-router.get('/verification/requests', authenticateToken, async (_req, res) => {
+router.get('/verification/requests', authenticateAdmin, async (_req, res) => {
   const rows = await all('SELECT * FROM verification_requests ORDER BY created_at DESC').catch(() => []);
   res.json(rows || []);
 });
-router.post('/verification/requests/:id/status', authenticateToken, async (req: AuthRequest, res) => {
-  const { status, userId, notes } = req.body || {};
+router.post('/verification/requests/:id/status', authenticateAdmin, async (req: AuthRequest, res) => {
+  const { status, notes } = req.body || {};
   if (!['verified', 'rejected'].includes(status)) throw new AppError('status must be verified|rejected', 400);
+  const request = await get<any>('SELECT user_id FROM verification_requests WHERE id = ?', [Number(req.params.id) || 0]);
+  if (!request) throw new AppError('Request not found', 404);
   await run('UPDATE verification_requests SET status = ?, admin_notes = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
     [status, notes || null, req.params.id]);
-  if (userId) {
-    await run('UPDATE users SET verification_status = ?, is_verified = ? WHERE id = ?',
-      [status, status === 'verified' ? 1 : 0, userId]).catch(() => {});
-  }
+  await run('UPDATE users SET verification_status = ?, is_verified = ? WHERE id = ?',
+    [status, status === 'verified' ? 1 : 0, request.userId]);
   res.json({ success: true });
 });
 

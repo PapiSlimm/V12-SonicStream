@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { Shield, AlertTriangle, CheckCircle, Mail, FileText, ArrowRight } from 'lucide-react';
+import { Shield, CheckCircle, Mail, FileText, ArrowRight } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 export const DMCAPortal: React.FC = () => {
@@ -12,7 +12,7 @@ export const DMCAPortal: React.FC = () => {
     declaration: false
   });
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [result, setResult] = useState<{ status: string; message: string; takedownCount?: number } | null>(null);
+  const [result, setResult] = useState<{ status: string; message: string } | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -29,13 +29,11 @@ export const DMCAPortal: React.FC = () => {
         body: JSON.stringify(formData)
       });
       const data = await response.json();
+      if (!response.ok) { toast.error(data.error || 'Your claim could not be saved.'); return; }
       setResult(data);
-      if (data.status === 'processed') {
-        toast.success('DMCA Takedown Processed Successfully');
-      }
     } catch (err) {
       console.error('DMCA submission error', err);
-      toast.error('Portal connection failed');
+      toast.error('We could not reach SonicStream. Please try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -54,7 +52,7 @@ export const DMCAPortal: React.FC = () => {
             <span className="text-rose-500">Protection.</span>
           </h1>
           <p className="text-zinc-400 text-xl max-w-2xl font-medium">
-            Shielding the platform under DMCA Safe Harbor. Our automated V12 engine processes claims at high velocity to protect intellectual property.
+            Tell us about work of yours that was posted without permission. A person reviews every claim.
           </p>
         </header>
 
@@ -62,20 +60,11 @@ export const DMCAPortal: React.FC = () => {
           <motion.div 
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
-            className={`p-12 rounded-[40px] border ${result.status === 'processed' ? 'bg-emerald-500/5 border-emerald-500/20' : 'bg-zinc-900 border-white/5'} space-y-6`}
+            className={`p-12 rounded-[40px] border bg-emerald-500/5 border-emerald-500/20 space-y-6`}
           >
-            {result.status === 'processed' ? (
-              <CheckCircle className="text-emerald-500" size={48} />
-            ) : (
-              <AlertTriangle className="text-zinc-500" size={48} />
-            )}
-            <h2 className="text-3xl font-black tracking-tight uppercase">Claim Outcome: {result.status}</h2>
+            <CheckCircle className="text-emerald-500" size={48} />
+            <h2 className="text-3xl font-black tracking-tight uppercase">Claim received</h2>
             <p className="text-zinc-400 text-lg">{result.message}</p>
-            {result.takedownCount && result.takedownCount > 0 && (
-              <div className="inline-block px-4 py-2 bg-zinc-700 text-white text-xs font-black rounded-lg uppercase">
-                {result.takedownCount} Artifacts Removed
-              </div>
-            )}
             <button 
               onClick={() => setResult(null)}
               className="block pt-8 text-white font-black uppercase text-xs hover:underline flex items-center gap-2"
@@ -90,7 +79,7 @@ export const DMCAPortal: React.FC = () => {
                 <FileText className="text-rose-500" />
                 Submit Takedown Notice
               </h3>
-              <p className="text-zinc-500 text-sm">Automated removal will occur if the metadata exactly matches active platform artifacts.</p>
+              <p className="text-zinc-500 text-sm">Use the title and artist name exactly as they appear on SonicStream.</p>
             </div>
 
             <div className="space-y-2">
@@ -98,7 +87,7 @@ export const DMCAPortal: React.FC = () => {
               <input 
                 required
                 className="w-full h-16 bg-black border border-white/10 rounded-2xl px-6 text-white outline-none focus:border-rose-500/50 transition-colors"
-                placeholder="The Artifact Name"
+                placeholder="Title of the track"
                 value={formData.trackTitle}
                 onChange={e => setFormData({...formData, trackTitle: e.target.value})}
               />
@@ -109,7 +98,7 @@ export const DMCAPortal: React.FC = () => {
               <input 
                 required
                 className="w-full h-16 bg-black border border-white/10 rounded-2xl px-6 text-white outline-none focus:border-rose-500/50 transition-colors"
-                placeholder="Attributed Creator"
+                placeholder="Artist shown on the track"
                 value={formData.artistName}
                 onChange={e => setFormData({...formData, artistName: e.target.value})}
               />
@@ -123,7 +112,7 @@ export const DMCAPortal: React.FC = () => {
                   required
                   type="email"
                   className="w-full h-16 bg-black border border-white/10 rounded-2xl pl-16 pr-6 text-white outline-none focus:border-rose-500/50 transition-colors"
-                  placeholder="legal@rightscloud.com"
+                  placeholder="you@example.com"
                   value={formData.claimantEmail}
                   onChange={e => setFormData({...formData, claimantEmail: e.target.value})}
                 />
@@ -162,7 +151,7 @@ export const DMCAPortal: React.FC = () => {
               ) : (
                 <>
                   <Shield size={20} />
-                  Initiate Takedown Engine
+                  Send claim
                 </>
               )}
             </button>

@@ -14,14 +14,14 @@ interface MetaProps {
 export const Meta = ({ 
   title = 'The Future of Independent Media',
   description = 'Empowering independent creators with secure, low-latency streaming and white-label solutions.',
-  image = 'https://sonicstream.com/og-image.jpg',
+  image = 'https://v12sonicstream.com/media/sonicstream-hero-poster.jpg',
   url,
   type = 'website',
   artist,
   twitterCard = 'summary_large_image',
   noIndex = false
 }: MetaProps) => {
-  const currentUrl = url || (typeof window !== 'undefined' ? window.location.href : 'https://sonicstream.com');
+  const currentUrl = url || (typeof window !== 'undefined' ? window.location.href : 'https://v12sonicstream.com');
   const fullTitle = `${title} | SonicStream`;
 
   return (
@@ -53,8 +53,6 @@ export const Meta = ({
 
       {/* Twitter */}
       <meta name="twitter:card" content={twitterCard} />
-      <meta name="twitter:site" content="@sonicstream" />
-      <meta name="twitter:creator" content="@sonicstream" />
       <meta name="twitter:url" content={currentUrl} />
       <meta name="twitter:title" content={fullTitle} />
       <meta name="twitter:description" content={description} />

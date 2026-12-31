@@ -1,3 +1,4 @@
+import { NO_ARTWORK } from '../../shared/placeholder';
 import React from 'react';
 import { motion, Reorder } from 'framer-motion';
 import { GripVertical, Clock, X, Music } from 'lucide-react';
@@ -75,7 +76,7 @@ export const TrackList: React.FC<TrackListProps> = ({
           </div>
           <div className="w-12 h-12 bg-zinc-800 rounded-lg overflow-hidden shrink-0">
             <img 
-              src={track.coverUrl || `https://picsum.photos/seed/${track.id}/100/100`} 
+              src={track.coverUrl || NO_ARTWORK} 
               alt={track.title} 
               className="w-full h-full object-cover" 
               referrerPolicy="no-referrer"

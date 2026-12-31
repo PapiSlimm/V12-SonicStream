@@ -1,3 +1,4 @@
+import { NO_ARTWORK } from '../../../shared/placeholder';
 import React from 'react';
 import { motion } from 'framer-motion';
 import { ShoppingCart, Star, Share2, CheckCircle, Eye, Heart } from 'lucide-react';
@@ -23,9 +24,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   getProductIcon,
   onShare
 }) => {
-  // Simulated inventory
-  const inventoryCount = Math.floor(Math.random() * 10) + 1;
-  const isLowStock = inventoryCount <= 3;
+  const inventoryCount = Number(product.stock);
+  const isLowStock = product.type === 'physical_good' && product.stock != null && inventoryCount > 0 && inventoryCount <= 3;
 
   return (
     <motion.div 
@@ -36,12 +36,12 @@ export const ProductCard: React.FC<ProductCardProps> = ({
     >
       <div className="aspect-square bg-zinc-800 relative overflow-hidden">
         <img 
-          src={product.imageUrl || 'https://picsum.photos/seed/placeholder/400/400'} 
+          src={product.imageUrl || NO_ARTWORK} 
           alt={product.name} 
           className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
           referrerPolicy="no-referrer"
           onError={(e) => {
-            (e.target as HTMLImageElement).src = 'https://picsum.photos/seed/fallback/400/400';
+            (e.target as HTMLImageElement).src = NO_ARTWORK;
           }}
         />
         

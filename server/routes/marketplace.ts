@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { all, get, run } from '../db.js';
-import { authenticateToken, AuthRequest } from '../domains/identity/auth.js';
+import { authenticateToken, authenticateAdmin, AuthRequest } from '../domains/identity/auth.js';
 import { AppError } from '../middleware/error.js';
 import { AuditService } from '../services/AuditService.js';
 import { LedgerService } from '../domains/finance/ledger.service.js';
@@ -200,6 +200,9 @@ router.get('/orders', authenticateToken, async (req: AuthRequest, res) => {
 });
 
 router.post('/orders', authenticateToken, async (req: AuthRequest, res) => {
+  // Real orders are created by the Stripe webhook once a payment clears. This recorded a made-up $45 order as
+  // "processing" without charging anyone, and nothing in the app calls it.
+  if (process.env.NODE_ENV === 'production') return res.status(402).json({ error: 'Orders are placed through checkout.' });
   const userId = req.user!.id;
   const { cart, shippingAddress, email } = req.body;
 
@@ -229,7 +232,7 @@ router.post('/orders', authenticateToken, async (req: AuthRequest, res) => {
   `, [
     userId,
     orderId,
-    email || req.user?.email || 'papislimm@gmail.com',
+    email || req.user!.email,
     JSON.stringify(cart),
     typeof shippingAddress === 'string' ? shippingAddress : JSON.stringify(shippingAddress),
     orderStatus
@@ -255,7 +258,7 @@ router.post('/orders', authenticateToken, async (req: AuthRequest, res) => {
 });
 
 // 4. Escrow & Dispute Management
-router.get('/disputes', authenticateToken, async (req: AuthRequest, res) => {
+router.get('/disputes', authenticateAdmin, async (req: AuthRequest, res) => {
   const disputes = await all("SELECT * FROM printorders WHERE status = 'disputed' ORDER BY created_at DESC");
   res.json({ success: true, disputes });
 });
@@ -284,7 +287,7 @@ router.post('/orders/:id/dispute', authenticateToken, async (req: AuthRequest, r
 });
 
 // Admin Dispute Resolution Route (to refund or release escrow funds)
-router.post('/orders/:id/dispute/resolve', authenticateToken, async (req: AuthRequest, res) => {
+router.post('/orders/:id/dispute/resolve', authenticateAdmin, async (req: AuthRequest, res) => {
   const { id } = req.params;
   const { resolution } = req.body; // 'refund_buyer' or 'release_to_vendor'
   const userId = req.user!.id;
@@ -315,7 +318,7 @@ router.post('/orders/:id/dispute/resolve', authenticateToken, async (req: AuthRe
   }
 });
 
-router.post('/orders/:id/escrow-release', authenticateToken, async (req: AuthRequest, res) => {
+router.post('/orders/:id/escrow-release', authenticateAdmin, async (req: AuthRequest, res) => {
   const { id } = req.params;
   const userId = req.user!.id;
 

@@ -39,7 +39,6 @@ const SignInPage = () => {
 
 // Lazy load features
 const LandingPage = lazy(() => import('../features/landing/LandingPage').then(m => ({ default: m.LandingPage })));
-const LandingDraft = lazy(() => import('../features/landing/Landing'));
 const StreamingPage = lazy(() => import('../features/streaming/StreamingPage').then(m => ({ default: m.StreamingPage })));
 const SearchPage = lazy(() => import('../features/search/SearchPage').then(m => ({ default: m.SearchPage })));
 const PlaylistManager = lazy(() => import('../features/playlists/PlaylistManager').then(m => ({ default: m.PlaylistManager })));
@@ -55,10 +54,8 @@ const TermsOfService = lazy(() => import('../pages/TermsOfService').then(m => ({
 const PrivacyPolicy = lazy(() => import('../pages/PrivacyPolicy').then(m => ({ default: m.PrivacyPolicy })));
 const AIToolsHub = lazy(() => import('../features/ai/AIToolsHub').then(m => ({ default: m.AIToolsHub })));
 const SmartFeed = lazy(() => import('../features/streaming/SmartFeed').then(m => ({ default: m.SmartFeed })));
-const VisualBuilder = lazy(() => import('../features/builder/VisualBuilder').then(m => ({ default: m.VisualBuilder })));
 const StudioEditor = lazy(() => import('../features/site-builder/studio/StudioEditor'));
 const EventListingPage = lazy(() => import('../features/events/EventListingPage').then(m => ({ default: m.EventListingPage })));
-const EventDetailPage = lazy(() => import('../features/events/EventDetailPage').then(m => ({ default: m.EventDetailPage })));
 const UserManualPage = lazy(() => import('../features/support/SupportPage').then(m => ({ default: m.SupportPage })));
 const AffiliateDashboard = lazy(() => import('../features/affiliate/AffiliateDashboard').then(m => ({ default: m.AffiliateDashboard })));
 const RoleBasedDashboard = lazy(() => import('../features/dashboard/RoleBasedDashboard').then(m => ({ default: m.RoleBasedDashboard })));
@@ -73,9 +70,7 @@ const ResourceCenter = lazy(() => import('../features/resources/ResourceCenter')
 const VerifyEmail = lazy(() => import('../features/auth/VerifyEmail').then(m => ({ default: m.VerifyEmail })));
 const ResetPassword = lazy(() => import('../features/auth/ResetPassword'));
 const SonicRooms = lazy(() => import('../features/rooms/SonicRooms').then(m => ({ default: m.SonicRooms })));
-const MobileApp = lazy(() => import('../features/mobile/MobileApp').then(m => ({ default: m.MobileApp })));
 const CrmDashboard = lazy(() => import('../features/contact/CrmDashboard').then(m => ({ default: m.CrmDashboard })));
-const AiAcquisitionHub = lazy(() => import('../features/ai-acquisition/AiAcquisitionHub').then(m => ({ default: m.AiAcquisitionHub })));
 const EcosystemHub = lazy(() => import('../features/ecosystem/EcosystemHub').then(m => ({ default: m.EcosystemHub })));
 
 // SEO Pages
@@ -139,7 +134,6 @@ export const AppRouter = () => {
       <Route path="/" element={isTierUser ? <Navigate to="/dashboard" /> : wrap(<LandingPage />)} />
       <Route path="/signup" element={isTierUser ? <Navigate to="/dashboard" /> : wrap(<SignUpPage />)} />
       <Route path="/signin" element={isTierUser ? <Navigate to="/dashboard" /> : wrap(<SignInPage />)} />
-      <Route path="/draft-landing" element={wrap(<LandingDraft />)} />
       <Route path="/search" element={wrap(<SearchPage />)} />
       <Route path="/marketplace" element={wrap(<Marketplace />)} />
       <Route path="/vendor" element={wrap(<VendorPortal />)} />
@@ -201,17 +195,14 @@ export const AppRouter = () => {
         element={isTierUser ? wrap(<LiveBroadcaster />) : <Navigate to="/" />} 
       />
       <Route path="/live/:id" element={wrap(<LiveViewer />)} />
-      <Route 
-        path="/mobile" 
-        element={isTierUser ? wrap(<MobileApp />) : <Navigate to="/" />} 
-      />
+      <Route path="/mobile" element={<Navigate to="/dashboard" replace />} />
       <Route 
         path="/playlists" 
         element={isTierUser ? wrap(<PlaylistManager />) : <Navigate to="/" />} 
       />
       <Route 
         path="/ai" 
-        element={FEATURES.AI_STUDIO ? ((isPro || isEnterprise || isAdmin) ? wrap(<AIToolsHub />) : <Navigate to="/" />) : <Navigate to="/dashboard" />} 
+        element={FEATURES.AI_STUDIO ? ((isPro || isEnterprise || isAdmin) ? wrap(<AIToolsHub />) : <Navigate to="/pricing" />) : <Navigate to="/dashboard" />} 
       />
       <Route 
         path="/bookings" 
@@ -245,14 +236,7 @@ export const AppRouter = () => {
         path="/growth" 
         element={FEATURES.AI_STUDIO ? (isTierUser ? wrap(<GrowthTools />) : <Navigate to="/" />) : <Navigate to="/dashboard" />} 
       />
-      <Route 
-        path="/acquisition" 
-        element={FEATURES.AI_STUDIO ? (isTierUser ? wrap(<AiAcquisitionHub />) : <Navigate to="/" />) : <Navigate to="/dashboard" />} 
-      />
-      <Route 
-        path="/events/:eventId" 
-        element={wrap(<EventDetailPage />)} 
-      />
+      <Route path="/acquisition" element={<Navigate to="/crm" replace />} />
       <Route 
         path="/manual" 
         element={wrap(<UserManualPage />)} 

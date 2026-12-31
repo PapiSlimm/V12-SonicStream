@@ -1,3 +1,4 @@
+import { NO_ARTWORK } from '../../shared/placeholder';
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { 
@@ -267,7 +268,7 @@ export const PlaylistManager = () => {
           {collageTracks.map((t, i) => (
             <img 
               key={t.id} 
-              src={t.coverUrl || `https://picsum.photos/seed/${t.id}/100/100`} 
+              src={t.coverUrl || NO_ARTWORK} 
               alt="" 
               className={cn(
                 "w-full h-full object-cover",
@@ -634,7 +635,7 @@ export const PlaylistManager = () => {
                           onClick={() => addCollabMutation.mutate({ id: selectedPlaylist.id, userId: user.id })}
                           className="w-full p-3 flex items-center gap-3 hover:bg-white/5 transition-all text-left"
                         >
-                          <img src={user.avatarUrl || `https://picsum.photos/seed/${user.id}/40/40`} alt="" className="w-8 h-8 rounded-full" referrerPolicy="no-referrer" />
+                          <img src={user.avatarUrl || NO_ARTWORK} alt="" className="w-8 h-8 rounded-full" referrerPolicy="no-referrer" />
                           <div className="min-w-0">
                             <p className="text-sm font-bold text-white truncate">{user.name}</p>
                             <p className="text-[10px] text-zinc-500 truncate">{user.email}</p>
@@ -651,7 +652,7 @@ export const PlaylistManager = () => {
                   <div className="space-y-2">
                     {selectedPlaylist.collaborators.map(collab => (
                       <div key={collab.userId} className="flex items-center gap-3 p-3 bg-white/5 rounded-2xl border border-white/5">
-                        <img src={collab.avatarUrl || `https://picsum.photos/seed/${collab.userId}/40/40`} alt="" className="w-8 h-8 rounded-full" referrerPolicy="no-referrer" />
+                        <img src={collab.avatarUrl || NO_ARTWORK} alt="" className="w-8 h-8 rounded-full" referrerPolicy="no-referrer" />
                         <div className="flex-1 min-w-0">
                           <p className="text-sm font-bold text-white truncate">{collab.name}</p>
                           <p className="text-[10px] text-zinc-500 uppercase tracking-widest">{collab.role}</p>
