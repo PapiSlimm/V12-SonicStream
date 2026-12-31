@@ -18,7 +18,8 @@ import {
   Book,
   Users,
   Video,
-  LayoutGrid
+  LayoutGrid,
+  CreditCard
 } from 'lucide-react';
 
 export interface NavItem {
@@ -61,6 +62,7 @@ export const ADMIN_NAV_ITEMS: NavItem[] = [
 ];
 
 export const FOOTER_NAV_ITEMS: NavItem[] = [
+  { id: 'plans', label: 'Plans & billing', icon: CreditCard, path: '/pricing' },
   { id: 'settings', label: 'Settings', icon: Settings, path: '/settings' },
   { id: 'policy', label: 'Compliance & Policies', icon: Shield, path: '/policy' },
   { id: 'manual', label: 'User Manual', icon: Book, path: '/manual' },

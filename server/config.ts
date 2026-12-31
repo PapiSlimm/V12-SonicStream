@@ -122,7 +122,7 @@ export const config = {
   // SONIC AI (2026-12): Anthropic Claude is the primary text-AI backend,
   // replacing the suspended Google Gemini path. The model alias is overridable.
   ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY || '',
-  ANTHROPIC_MODEL: process.env.ANTHROPIC_MODEL || 'claude-3-5-sonnet-latest',
+  ANTHROPIC_MODEL: process.env.ANTHROPIC_MODEL || 'claude-haiku-5-5',
   OPENAI_API_KEY: process.env.OPENAI_API_KEY || '',
   REPLICATE_API_TOKEN: process.env.REPLICATE_API_TOKEN || '',
   RUNWAY_API_KEY: process.env.RUNWAY_API_KEY || '',

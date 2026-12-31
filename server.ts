@@ -98,6 +98,10 @@ import { logEcosystemCheck } from './server/ecosystem/hub.js';
 import stripeWebhookRouter from './server/routes/webhooks.js';
 import marketplaceRouter from './server/routes/marketplace.js';
 import tenantRouter from './server/routes/tenants.js';
+import { logClaudeCheck } from './server/services/claudeClient.js';
+import { seatExistingMembers } from './server/domains/identity/founders.js';
+import { mailHandler } from './server/ecosystem/mail.js';
+import { logMailCheck } from './server/domains/social/notification.service.js';
 import ecosystemRouter, { ecosystemWebhookHandler } from './server/routes/ecosystem.js';
 import { createRmpmIntake } from './server/v12-rmpm-intake.js';
 import { rateLimit as customRateLimit } from './server/middleware/rateLimit.js';
@@ -119,6 +123,7 @@ function initApp(app: Express) {
   // outer raw parser is needed here.
   app.use('/api/webhooks', stripeWebhookRouter);
   // V12 ecosystem webhooks are signed over the raw bytes (V12-Signature) — must precede express.json.
+  app.post('/api/ecosystem/mail', customRateLimit({ max: 60 }), express.raw({ type: '*/*', limit: '256kb' }), mailHandler);
   app.post('/api/ecosystem/webhook', customRateLimit({ max: 120 }), express.raw({ type: '*/*', limit: '256kb' }), ecosystemWebhookHandler);
 
   // R.M.P.M's intake. Same placement rule as the line above and the Stripe
@@ -1319,6 +1324,7 @@ async function initializeServices(): Promise<void> {
       try {
         await runMigrations();
         logger.info('[DB] Schema migrations completed.');
+        await seatExistingMembers();
       } catch (migErr: any) {
         logger.error('[DB] runMigrations threw:', migErr?.message, migErr?.stack);
         if (migErr?.fatal) {
@@ -1416,6 +1422,8 @@ async function startServer(): Promise<void> {
   httpServer.listen(PORT, '0.0.0.0', () => {
     void StripeService.logStartupCheck(config.APP_URL);
     void logEcosystemCheck();
+    void logMailCheck();
+    void logClaudeCheck();
     logger.info(`Server listening on port ${PORT} [${config.NODE_ENV}] (Active Role: "${role}")`);
 
     // BST autopilot (opt-in, draft-only; publishing stays human). Armed only
@@ -1490,6 +1498,7 @@ async function startServer(): Promise<void> {
               const { runMigrations } = await import('./server/services/MigrationService.js');
               await runMigrations();
               logger.info('[API Startup] Schema migrations completed.');
+        await seatExistingMembers();
             } catch (migErr: any) {
               logger.error('[API Startup] runMigrations threw:', migErr?.message, migErr?.stack);
               if (migErr?.fatal) {

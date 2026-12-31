@@ -376,7 +376,7 @@ async function handleSubscriptionChanged(sub: any) {
 
   if (['canceled', 'unpaid', 'incomplete_expired'].includes(sub.status)) {
     await db.run(
-      `UPDATE users SET subscription_tier = 'free', is_pro = 0, subscription_status = ? WHERE ${CURRENT_SUB}`,
+      `UPDATE users SET subscription_tier = CASE WHEN COALESCE(founder, 0) = 1 THEN 'pro' ELSE 'free' END, is_pro = COALESCE(founder, 0), subscription_status = ? WHERE ${CURRENT_SUB}`,
       [sub.status, sub.customer, sub.id]
     );
     return;
@@ -398,11 +398,11 @@ async function handleSubscriptionDeleted(sub: any) {
   const user = await db.get<{ id: string }>(`SELECT id FROM users WHERE ${CURRENT_SUB}`, [sub.customer, sub.id]);
   if (!user) return;
   await db.run(
-    `UPDATE users SET subscription_tier = 'free', is_pro = 0, subscription_status = 'canceled', stripe_subscription_id = NULL
+    `UPDATE users SET subscription_tier = CASE WHEN COALESCE(founder, 0) = 1 THEN 'pro' ELSE 'free' END, is_pro = COALESCE(founder, 0), subscription_status = 'canceled', stripe_subscription_id = NULL
      WHERE id = ?`,
     [user.id]
   );
-  await notify(user.id, 'subscription_cancelled', 'Your SonicStream subscription has ended. You are now on the free plan.');
+  await notify(user.id, 'subscription_cancelled', 'Your paid SonicStream subscription has ended. You will not be charged again.');
   eventBus.emit(EVENTS.SUBSCRIPTION_CANCELLED, { customerId: sub.customer });
 }
 

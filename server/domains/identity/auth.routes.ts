@@ -19,6 +19,7 @@ import { authenticateToken, AuthRequest } from './auth.js';
 import { config } from '../../config.js';
 import { notifyEcosystem } from '../../ecosystem/hub.js';
 import { sendEmail } from '../social/notification.service.js';
+import { claimFounderSeat } from './founders.js';
 
 const router = Router();
 
@@ -174,13 +175,15 @@ router.post('/register', async (req, res) => {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [uid, mail, displayName, hash, safeType, false, 'free', false, verifyToken, 0]
   );
+  // The account is saved already: a seat that cannot be claimed must not fail the sign-up.
+  const founder = await claimFounderSeat(uid).catch((e: any) => { console.error('[founders]', e?.message); return false; });
   await recordReferral(ref, uid).catch((e: any) => console.error('[referral] not recorded:', e?.message));
   // Non-blocking: send a confirm-your-email link. Registration returns success
   // regardless of SMTP state, so a mail hiccup never blocks signup or purchase.
   sendVerificationEmail(mail, displayName, verifyToken).catch((e: any) => console.error('[verify-email] send failed:', e?.message));
   notifyEcosystem('sonicstream.member.joined', { memberType: safeType, referred: !!ref });
   const user = await get<any>('SELECT * FROM users WHERE id = ?', [uid]);
-  res.status(201).json({ ...issueTokens(uid, mail), user: publicUser(user) });
+  res.status(201).json({ ...issueTokens(uid, mail), user: publicUser(user), founder });
 });
 
 /* ── POST /api/auth/login ──────────────────────────────────────────────── */

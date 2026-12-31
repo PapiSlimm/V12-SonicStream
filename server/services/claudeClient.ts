@@ -30,6 +30,18 @@ export function isClaudeConfigured(): boolean {
   return !!config.ANTHROPIC_API_KEY;
 }
 
+/** Asks (free of charge) whether the key and model are accepted, so a retired model shows in the log and not to members. */
+export async function logClaudeCheck(): Promise<void> {
+  if (!config.ANTHROPIC_API_KEY) return console.error('[AI] NOT WORKING: ANTHROPIC_API_KEY is not set');
+  try {
+    const r = await fetch(`https://api.anthropic.com/v1/models/${encodeURIComponent(config.ANTHROPIC_MODEL)}`, {
+      headers: { 'x-api-key': config.ANTHROPIC_API_KEY, 'anthropic-version': ANTHROPIC_VERSION }, signal: AbortSignal.timeout(15_000),
+    });
+    if (r.ok) console.log(`[AI] ${config.ANTHROPIC_MODEL}: OK`);
+    else console.error(`[AI] NOT WORKING: ${config.ANTHROPIC_MODEL} answered ${r.status}`);
+  } catch (e: any) { console.error(`[AI] NOT WORKING: ${e?.name === 'TimeoutError' ? 'timeout' : 'network error'}`); }
+}
+
 /**
  * Send a single-prompt request to Claude and return the concatenated text.
  * Throws when the key is missing or the API errors — callers that have their
@@ -46,7 +58,6 @@ export async function claudeText(prompt: string, opts: ClaudeOptions = {}): Prom
     messages: [{ role: 'user', content: prompt }],
   };
   if (opts.system) body.system = opts.system;
-  if (typeof opts.temperature === 'number') body.temperature = opts.temperature;
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? 60_000);

@@ -48,11 +48,20 @@ export const notifyAdmins = async (type: string, message: string) => {
 
 // ── Email ─────────────────────────────────────────────────────────────────────
 
+/** Signs in to the mail server at boot, so a wrong password shows in the log instead of in a member's empty inbox. */
+export async function logMailCheck(): Promise<void> {
+  const transporter = getMailTransporter();
+  if (!transporter) return console.error('[Email] NOT WORKING: SMTP_HOST, SMTP_USER and SMTP_PASS are not all set');
+  try { await transporter.verify(); console.log(`[Email] mail server sign-in: OK (from ${process.env.EMAIL_FROM ?? 'default sender'})`); }
+  catch (err: any) { console.error(`[Email] NOT WORKING: ${err?.code ?? ''} ${String(err?.message).slice(0, 200)}`); }
+}
+
 export const sendEmail = async (
   to: string,
   subject: string,
   html: string,
   text?: string,
+  senderName?: string,
 ): Promise<{ success: boolean; messageId?: string; error?: string }> => {
   const transporter = getMailTransporter();
   if (!transporter) {
@@ -60,15 +69,17 @@ export const sendEmail = async (
     return { success: false, error: 'SMTP not configured' };
   }
   try {
-    const from = process.env.EMAIL_FROM ?? 'SonicStream <noreply@sonicstream.io>';
+    const configured = process.env.EMAIL_FROM ?? 'SonicStream <noreply@sonicstream.io>';
+    const address = configured.match(/<([^>]+)>/)?.[1] ?? configured;
+    const from = senderName ? { name: senderName, address } : configured;
     const info = await transporter.sendMail({
       from, to, subject, html,
       text: text ?? html.replace(/<[^>]+>/g, ''),
     });
-    console.log(`[Email] Sent "${subject}" to ${to} — messageId: ${info.messageId}`);
+    console.log(`[Email] Sent "${subject}" — messageId: ${info.messageId}`);
     return { success: true, messageId: info.messageId };
   } catch (err: any) {
-    console.error(`[Email] Failed to send to ${to}:`, err.message);
+    console.error('[Email] Failed to send:', err.message);
     return { success: false, error: err.message };
   }
 };

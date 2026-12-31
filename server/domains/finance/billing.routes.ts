@@ -161,7 +161,7 @@ router.post('/checkout', authenticateToken, async (req: AuthRequest, res) => {
 // ── 3b. Free plan selection — completes onboarding without payment ────────
 router.post('/select-free', authenticateToken, async (req: AuthRequest, res) => {
   await run(
-    `UPDATE users SET subscription_tier = 'free', is_pro = 0, onboarded = 1 WHERE id = ?`,
+    `UPDATE users SET subscription_tier = CASE WHEN COALESCE(founder, 0) = 1 THEN 'pro' ELSE 'free' END, is_pro = COALESCE(founder, 0), onboarded = 1 WHERE id = ?`,
     [req.user!.id]
   );
   res.json({ success: true, tier: 'free' });
