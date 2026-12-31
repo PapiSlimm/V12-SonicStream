@@ -100,7 +100,7 @@ describe.skipIf(!url)('joining and paying on Postgres', () => {
         expect((await join()).user.subscriptionTier).toBe('free'); // that was the last seat
         await call('POST', '/api/billing/select-free', {}, m.token);
         expect((await user(m.id)).subscriptionTier).toBe('pro');
-        await db.run("UPDATE users SET subscription_tier = 'enterprise', stripe_subscription_id = 'sub_founder' WHERE id = ?", [m.id]);
+        await db.run("UPDATE users SET subscription_tier = 'enterprise', stripe_subscription_id = 'sub_founder', stripe_customer_id = 'cus_f' WHERE id = ?", [m.id]);
         expect((await hook('customer.subscription.deleted', { id: 'sub_founder', customer: 'cus_f', metadata: { app: 'sonicstream', userId: m.id } })).status).toBe(200);
         expect((await user(m.id)).subscriptionTier).toBe('pro');
       } finally { process.env.FOUNDER_SEATS = '0'; }

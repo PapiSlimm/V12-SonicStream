@@ -402,7 +402,7 @@ async function handleSubscriptionDeleted(sub: any) {
      WHERE id = ?`,
     [user.id]
   );
-  await notify(user.id, 'subscription_cancelled', 'Your SonicStream subscription has ended. You are now on the free plan.');
+  await notify(user.id, 'subscription_cancelled', 'Your paid SonicStream subscription has ended. You will not be charged again.');
   eventBus.emit(EVENTS.SUBSCRIPTION_CANCELLED, { customerId: sub.customer });
 }
 
