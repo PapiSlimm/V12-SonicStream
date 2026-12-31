@@ -86,6 +86,7 @@ const OWN_KEY: Record<string, string | undefined> = Object.assign(Object.create(
   'orion-prime': 'V12_ORION_PRIME_WEBHOOK_SECRET',
   'v12-apex-atlas': 'V12_V12_APEX_ATLAS_WEBHOOK_SECRET',
   'bst-agent': 'V12_BST_AGENT_WEBHOOK_SECRET',
+  showcasehub: 'V12_LINK_SHOWCASEHUB_KEY',
   ceos: 'V12_LINK_CEOS_KEY', // V12_CEOS_WEBHOOK_SECRET is already in use for the older CEOS channel
 });
 
