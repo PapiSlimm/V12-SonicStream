@@ -42,4 +42,14 @@ describe('mail for V12 Multimedia', () => {
       expect((await call(good, KEY, 'toString')).status).toBe(403);
     } finally { delete process.env.V12_MAIL_SONICWAVE_KEY; }
   });
+  it('V12 Business Suites can only link to its own address', async () => {
+    process.env.V12_MAIL_SUITES_KEY = 's'.repeat(40);
+    try {
+      const mail = { ...good, html: '<a href="https://v12businesssuites.com/reset#x">Go</a>' };
+      expect((await call(mail, 's'.repeat(40), 'suites')).status).toBe(200);
+      expect(sendEmail).toHaveBeenCalledWith(mail.to, mail.subject, mail.html, undefined, 'V12 Business Suites');
+      expect((await call({ ...good, html: '<a href="https://xv12businesssuites.com">x</a>' }, 's'.repeat(40), 'suites')).status).toBe(400);
+      expect((await call(good, 's'.repeat(40), 'suites')).status).toBe(400);
+    } finally { delete process.env.V12_MAIL_SUITES_KEY; }
+  });
 });
