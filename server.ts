@@ -93,7 +93,7 @@ import { seoMetaMiddleware } from './server/services/seoMeta.js';
 import analyticsRouter from './server/routes/analytics.js';
 import brainRouter from './server/routes/brain.js';
 import legalRouter, { ingestionFirewall } from './server/routes/legal.js';
-import bandcampWebhookRouter from './server/routes/bandcamp-webhook.js';
+import { StripeService } from './server/domains/finance/stripe.service.js';
 import stripeWebhookRouter from './server/routes/webhooks.js';
 import marketplaceRouter from './server/routes/marketplace.js';
 import tenantRouter from './server/routes/tenants.js';
@@ -106,7 +106,7 @@ let io: Server;
 let httpServer: http.Server | null = null;
 
 function initApp(app: Express) {
-  // 1. VERY TOP: Stripe/Bandcamp Webhooks need raw body
+  // 1. VERY TOP: the Stripe webhook needs the raw body
   // Mount webhooks with app.use(prefix, router), NOT app.post(fullpath, router).
   // app.post(fullpath, router) does NOT strip the matched path before handing
   // off to the router, so the inner `router.post('/stripe')` / `router.post('/')`
@@ -114,7 +114,6 @@ function initApp(app: Express) {
   // payments, subscription upgrades and affiliate commissions were silently never
   // recorded. app.use strips the prefix so the inner routes resolve. Verified
   // against express 4.22 (a 404 before this change, 200 after).
-  app.use('/api/bandcamp/webhook', express.raw({ type: 'application/json' }), bandcampWebhookRouter);
   // webhooks.ts attaches express.raw() on its own `router.post('/stripe')`, so no
   // outer raw parser is needed here.
   app.use('/api/webhooks', stripeWebhookRouter);
@@ -251,7 +250,16 @@ function initSecurity(app: Express) {
     legacyHeaders: false,
   });
 
-  app.use('/api/auth', limiter);
+  // Only attempts count (login, sign-up, reset). GET /me runs on every page load, and counting it locked
+  // out whole offices and campuses behind one IP address.
+  app.use('/api/auth', rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 50,
+    skip: (req) => req.method === 'GET',
+    message: { error: 'Too many attempts. Please wait 15 minutes and try again.' },
+    standardHeaders: true,
+    legacyHeaders: false,
+  }));
   app.use('/api/ai', limiter);
 
   // Re-ordered middleware so metrics wraps FIRST for total request timing!
@@ -1402,6 +1410,7 @@ async function startServer(): Promise<void> {
   const role = process.env.SONIC_ROLE || 'all';
 
   httpServer.listen(PORT, '0.0.0.0', () => {
+    void StripeService.logStartupCheck(config.APP_URL);
     logger.info(`Server listening on port ${PORT} [${config.NODE_ENV}] (Active Role: "${role}")`);
 
     // BST autopilot (opt-in, draft-only; publishing stays human). Armed only

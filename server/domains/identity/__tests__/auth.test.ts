@@ -55,6 +55,9 @@ beforeEach(() => {
   mockRun.mockReset();
   mockJwtVerify.mockReset();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+  vi.stubEnv('GOOGLE_CLIENT_ID', 'our-client-id');
+  mockJwtVerify.mockImplementation(() => { throw new Error('not our token'); });
 });
 
 // =====================================================================
@@ -136,7 +139,7 @@ describe('authenticateToken', () => {
 
     expect(mockRun).toHaveBeenCalledWith(
       expect.stringContaining('INSERT INTO users'),
-      ['brand-new', 'new@x.com', expect.stringContaining('User '), 'listener']
+      ['brand-new', 'new@x.com', 'new', 'creator', false, 'free', true]
     );
     expect(next).toHaveBeenCalled();
     expect(req.user!.roles).toEqual(['listener']);
@@ -146,7 +149,7 @@ describe('authenticateToken', () => {
     mockVerifyIdToken.mockRejectedValueOnce(new Error('not a firebase token'));
     vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce({
       ok: true,
-      json: async () => ({ sub: 'g-123', email: 'g@gmail.com' }),
+      json: async () => ({ sub: 'g-123', email: 'g@gmail.com', aud: 'our-client-id' }),
     }));
     mockGet.mockResolvedValueOnce({ id: 'google:g-123', userType: 'listener' });
 
@@ -170,10 +173,18 @@ describe('authenticateToken', () => {
     expect(next).not.toHaveBeenCalled();
   });
 
+  it('403s a Google token minted for a different app', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce({ ok: true, json: async () => ({ sub: 'x', aud: 'someone-else' }) }));
+    const res = makeRes(); const next = vi.fn();
+    await authenticateToken(makeReq('google:stolen'), res, next);
+    expect(res.sendStatus).toHaveBeenCalledWith(403);
+    expect(next).not.toHaveBeenCalled();
+  });
+
   it('routes google:-prefixed tokens straight to Google tokeninfo', async () => {
     const fetchMock = vi.fn().mockResolvedValueOnce({
       ok: true,
-      json: async () => ({ sub: 'sub-9', email: 'oauth@gmail.com' }),
+      json: async () => ({ sub: 'sub-9', email: 'oauth@gmail.com', aud: 'our-client-id' }),
     });
     vi.stubGlobal('fetch', fetchMock);
     mockGet.mockResolvedValueOnce({ id: 'google:sub-9', userType: 'listener' });
@@ -337,6 +348,15 @@ describe('authenticateAdmin', () => {
     expect(req.user!.roles).toEqual(['admin', 'artist', 'listener']);
   });
 
+  it('accepts our own signed login for an admin, with the role read from the database', async () => {
+    mockJwtVerify.mockImplementation(() => ({ uid: 'admin-2', email: 'me@v12.com' }));
+    mockGet.mockResolvedValueOnce({ userType: 'admin' });
+    const next = vi.fn();
+    await authenticateAdmin(makeReq(LONG_TOKEN), makeRes(), next);
+    expect(next).toHaveBeenCalled();
+    expect(mockVerifyIdToken).not.toHaveBeenCalled();
+  });
+
   it('403s on Firebase verification failure and never falls back to Google', async () => {
     mockVerifyIdToken.mockRejectedValueOnce(new Error('expired'));
     const fetchMock = vi.fn();
@@ -346,7 +366,7 @@ describe('authenticateAdmin', () => {
     await authenticateAdmin(makeReq(LONG_TOKEN), res, vi.fn());
 
     expect(res.sendStatus).toHaveBeenCalledWith(403);
-    // Admin auth is intentionally stricter: Firebase-only, no OAuth fallback paths.
+    // Admin auth is intentionally stricter: our own login or Firebase, never an OAuth fallback.
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

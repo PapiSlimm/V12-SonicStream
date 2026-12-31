@@ -28,7 +28,7 @@ export class CommerceService {
     let feeRate = params.platformFeeRate;
     if (feeRate === undefined) {
       const policy = await db.get<{ customPayoutRate?: number }>(
-        'SELECT custom_payout_rate as customPayoutRate FROM tenant_permissions WHERE id = ?',
+        'SELECT custom_payout_rate as "customPayoutRate" FROM tenant_permissions WHERE id = ?',
         [tenantId]
       );
       if (policy && policy.customPayoutRate !== undefined && policy.customPayoutRate !== null) {

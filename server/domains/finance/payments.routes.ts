@@ -1,15 +1,12 @@
-import express, { Router } from 'express';
+import { Router } from 'express';
 import { authenticateToken, AuthRequest } from '../identity/auth.js';
 import { z } from 'zod';
 import { AppError } from '../../middleware/error.js';
 import Stripe from 'stripe';
 import { config } from '../../config.js';
-import { get, run } from '../../db.js';
+import { get } from '../../db.js';
 import { Track } from '../../types.js';
-import { eventBus, EVENTS } from '../../services/EventBus.js';
-import { StripeService } from './stripe.service.js';
-
-import { stripeWebhookErrors, paymentFailures } from '../../monitoring.js';
+import { StripeService, STRIPE_APP_TAG } from './stripe.service.js';
 
 const router = Router();
 let stripeClient: Stripe | null = null;
@@ -68,9 +65,10 @@ router.post('/create-checkout-session', authenticateToken, async (req: AuthReque
 
   const track = await get<Track>('SELECT * FROM tracks WHERE id = ?', [trackId]);
   if (!track) throw new AppError('Track not found', 404);
+  const price = Number(track.price);
+  if (!(price >= 0.5)) throw new AppError('This track is not for sale', 400);
 
   const session = await getStripe().checkout.sessions.create({
-    payment_method_types: ['card', 'paypal'],
     line_items: [{
       price_data: {
         currency: 'usd',
@@ -78,16 +76,17 @@ router.post('/create-checkout-session', authenticateToken, async (req: AuthReque
           name: track.title,
           description: `Digital download of ${track.title} by ${track.artist}`,
         },
-        unit_amount: Math.round(track.price * 100),
+        unit_amount: Math.round(price * 100),
       },
       quantity: 1,
     }],
     mode: 'payment',
-    success_url: `${config.APP_URL}/success?sessionId={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${config.APP_URL}/cancel`,
+    success_url: `${config.APP_URL}/store/success?session_id={CHECKOUT_SESSION_ID}`,
+    cancel_url: `${config.APP_URL}/store`,
     metadata: {
       trackId: track.id.toString(),
-      userId: req.user?.id.toString() || '',
+      userId: req.user!.id,
+      app: STRIPE_APP_TAG,
     }
   });
 
@@ -114,54 +113,7 @@ router.post('/create-subscription-session', authenticateToken, async (req: AuthR
   res.json({ url: session.url });
 });
 
-router.post('/webhook', express.raw({ type: 'application/json' }), async (req, res) => {
-  const sig = req.headers['stripe-signature'];
-  let event;
-
-  try {
-    event = getStripe().webhooks.constructEvent(req.body, sig!, config.STRIPE_WEBHOOK_SECRET!);
-  } catch (err: any) {
-    stripeWebhookErrors.inc({ reason: 'signature_verification', event: 'unknown' });
-    return res.status(400).send(`Webhook Error: ${err.message}`);
-  }
-
-  try {
-    switch (event.type) {
-      case 'checkout.session.completed': {
-        const session = event.data.object as Stripe.Checkout.Session;
-        const { trackId, userId, tier } = session.metadata!;
-        
-        eventBus.emit(EVENTS.PAYMENT_SUCCEEDED, {
-          userId,
-          amount: session.amount_total! / 100,
-          type: trackId ? 'TRACK' : 'SUBSCRIPTION',
-          referenceId: trackId || tier
-        });
-
-        if (trackId) {
-          await run('INSERT INTO user_purchases (user_id, track_id) VALUES (?, ?)', [userId, trackId]);
-          eventBus.emit(EVENTS.SALE_COMPLETED, {
-            userId,
-            targetId: trackId,
-            targetType: 'TRACK',
-            amount: session.amount_total! / 100
-          });
-        } else if (tier) {
-          await run('UPDATE users SET subscription_tier = ?, is_pro = ? WHERE id = ?', [tier, tier === 'pro' ? 1 : 0, userId]);
-        }
-        break;
-      }
-      case 'invoice.payment_failed':
-        paymentFailures.inc();
-        // Handle failure logic...
-        break;
-    }
-  } catch (err: any) {
-    stripeWebhookErrors.inc({ reason: 'processing_error', event: event.type });
-    throw err;
-  }
-
-  res.json({ received: true });
-});
+// The webhook that used to live here sat behind express.json(), so it could never verify a signature.
+// server/routes/webhooks.ts is the only Stripe webhook.
 
 export default router;

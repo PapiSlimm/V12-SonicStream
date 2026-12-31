@@ -4,6 +4,9 @@ import { LoadingScreen } from '../shared/ui/LoadingScreen';
 import { useAuth } from '../context/AuthContext';
 import { ErrorBoundary } from './ErrorBoundary';
 import { FEATURES } from '../core/featureFlags';
+import { captureReferral } from '../lib/sonicAuth';
+
+captureReferral();
 
 // Auth entry points. These were previously unreachable: the landing page linked
 // to /signup and /signin but neither route existed, so the catch-all bounced
@@ -68,6 +71,7 @@ const LiveViewer = lazy(() => import('../features/streaming/LiveViewer').then(m 
 const SelectPlan = lazy(() => import('../features/subscriptions/SelectPlan').then(m => ({ default: m.SelectPlan })));
 const ResourceCenter = lazy(() => import('../features/resources/ResourceCenter').then(m => ({ default: m.ResourceCenter })));
 const VerifyEmail = lazy(() => import('../features/auth/VerifyEmail').then(m => ({ default: m.VerifyEmail })));
+const ResetPassword = lazy(() => import('../features/auth/ResetPassword'));
 const SonicRooms = lazy(() => import('../features/rooms/SonicRooms').then(m => ({ default: m.SonicRooms })));
 const MobileApp = lazy(() => import('../features/mobile/MobileApp').then(m => ({ default: m.MobileApp })));
 const CrmDashboard = lazy(() => import('../features/contact/CrmDashboard').then(m => ({ default: m.CrmDashboard })));
@@ -148,6 +152,7 @@ export const AppRouter = () => {
       <Route path="/pricing" element={wrap(<PricingPage />)} />
       <Route path="/resources" element={wrap(<ResourceCenter />)} />
       <Route path="/verify-email" element={wrap(<VerifyEmail />)} />
+      <Route path="/reset-password" element={wrap(<ResetPassword key={window.location.search} />)} />
 
       {/* SEO Dynamic Routes */}
       <Route path="/for-artists" element={wrap(<SegmentLandingPage segment="artists" />)} />

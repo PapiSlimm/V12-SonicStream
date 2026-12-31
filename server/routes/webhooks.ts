@@ -1,400 +1,459 @@
 import express, { Router } from 'express';
-import { db } from '../db.js';
-import { StripeService } from '../domains/finance/stripe.service.js';
+import { db, sqlSince } from '../db.js';
+import { StripeService, STRIPE_APP_TAG } from '../domains/finance/stripe.service.js';
 import { LedgerService } from '../domains/finance/ledger.service.js';
 import { PricingService } from '../domains/finance/pricing.service.js';
 import { eventBus, EVENTS } from '../services/EventBus.js';
 import { notify } from '../domains/social/notification.service.js';
+import { stripeWebhookErrors, paymentFailures } from '../monitoring.js';
 import { LedgerTransactionType } from '../types.js';
 
+/**
+ * The ONLY Stripe webhook. Register exactly one endpoint in Stripe:
+ *   https://<APP_URL>/api/webhooks/stripe      (events: STRIPE_WEBHOOK_EVENTS in stripe.service.ts)
+ *
+ * Rules every handler here must keep:
+ *  1. Idempotent. A failed event is retried by Stripe and runs again from the top.
+ *  2. Rows are camelCased by the db layer (row.stripeAccountId, never row.stripe_account_id).
+ *  3. The Stripe account is shared with the other V12 apps, and Stripe sends every app's events to every
+ *     endpoint. Checkout sessions not tagged app=sonicstream are someone else's money: ignore them.
+ */
 const router = Router();
 
-router.post('/stripe', express.raw({ type: 'application/json' }), async (req: any, res) => {
-  const sig = req.headers['stripe-signature'];
+// stripe_events.processed
+const IN_PROGRESS = 0;
+const DONE = 1;
+const FAILED = -1;
 
+type Claim = 'claimed' | 'duplicate' | 'busy';
+
+/** Atomically take ownership of an event. Only one delivery can hold it at a time. */
+async function claimEvent(id: string, type: string): Promise<Claim> {
+  const fresh = await db.run(
+    'INSERT INTO stripe_events (id, type) VALUES (?, ?) ON CONFLICT (id) DO NOTHING',
+    [id, type]
+  );
+  if ((fresh?.changes ?? 0) === 1) return 'claimed';
+
+  // Seen before. Take it over if the last attempt failed, or died without finishing (deploy/crash).
+  const retry = await db.run(
+    `UPDATE stripe_events SET processed = ${IN_PROGRESS}, created_at = CURRENT_TIMESTAMP
+     WHERE id = ? AND (processed = ${FAILED} OR (processed = ${IN_PROGRESS} AND created_at < ${sqlSince('10 minutes')}))`,
+    [id]
+  );
+  if ((retry?.changes ?? 0) === 1) return 'claimed';
+
+  const row = await db.get<{ processed: number }>('SELECT processed FROM stripe_events WHERE id = ?', [id]);
+  return row?.processed === DONE ? 'duplicate' : 'busy';
+}
+
+router.post('/stripe', express.raw({ type: 'application/json' }), async (req: any, res) => {
   let event: any;
   try {
-    event = StripeService.constructEvent(req.body, sig);
+    event = StripeService.constructEvent(req.body, req.headers['stripe-signature']);
   } catch (err: any) {
-    console.error(`Webhook signature verification failed: ${err.message}`);
-    return res.status(400).send(`Webhook Error: ${err.message}`);
+    stripeWebhookErrors.inc({ reason: 'signature_verification', event: 'unknown' });
+    console.error(`[StripeWebhook] signature verification failed: ${err.message}`);
+    return res.status(400).send('Webhook signature verification failed');
   }
 
   try {
-    // Atomic idempotency gate. ON CONFLICT (id) DO NOTHING is valid on BOTH
-    // Postgres and SQLite (3.24+); the previous 'INSERT OR IGNORE' was
-    // SQLite-only and raised a syntax error on Postgres — which would 500 every
-    // live webhook the moment the routing fix lets events actually reach this
-    // handler. stripe_events.id is the PRIMARY KEY, so exactly ONE delivery of a
-    // given event id wins the insert (changes === 1); duplicate or concurrent
-    // retries get changes === 0 and are skipped. This replaces the previous
-    // check-then-insert gate, which was not atomic and could double-process a
-    // payment under concurrent delivery.
-    const gate = await db.run(
-      'INSERT INTO stripe_events (id, type) VALUES (?, ?) ON CONFLICT (id) DO NOTHING',
-      [event.id, event.type]
-    );
-    if ((gate?.changes ?? 0) === 0) {
-      console.log(`[StripeWebhook] Duplicate event ${event.id} ignored (already recorded)`);
-      return res.json({ received: true, duplicate: true });
-    }
+    const claim = await claimEvent(event.id, event.type);
+    if (claim === 'duplicate') return res.json({ received: true, duplicate: true });
+    // Another delivery is mid-flight. A non-2xx makes Stripe try again later, so nothing is lost if it dies.
+    if (claim === 'busy') return res.status(409).json({ received: false, busy: true });
+  } catch (err: any) {
+    console.error(`[StripeWebhook] could not claim ${event.id}:`, err?.message);
+    return res.status(500).send('Webhook processing error');
+  }
 
-    switch (event.type) {
-
-        case 'checkout.session.completed':
-          await handleCheckoutCompleted(event.data.object);
-          break;
-
-        case 'customer.subscription.created':
-          await handleSubscriptionCreated(event.data.object);
-          break;
-
-        case 'customer.subscription.updated':
-          await handleSubscriptionUpdated(event.data.object);
-          break;
-
-        case 'customer.subscription.deleted':
-          await handleSubscriptionDeleted(event.data.object);
-          break;
-
-        case 'invoice.payment_succeeded':
-          await handleInvoicePaid(event.data.object);
-          break;
-
-        case 'invoice.payment_failed':
-          await handleInvoicePaymentFailed(event.data.object);
-          break;
-
-        case 'payment_intent.payment_failed':
-          await handlePaymentIntentFailed(event.data.object);
-          break;
-
-        case 'payout.paid':
-          await db.run(
-            `UPDATE payouts SET status = 'paid', paid_at = CURRENT_TIMESTAMP WHERE stripe_payout_id = ?`,
-            [event.data.object.id]
-          );
-          break;
-
-        case 'payout.failed': {
-          const p = event.data.object;
-          await db.run(
-            `UPDATE payouts SET status = 'failed', failure_reason = ? WHERE stripe_payout_id = ?`,
-            [p.failure_message ?? 'unknown', p.id]
-          );
-          break;
-        }
-
-        case 'transfer.created':
-          break; // informational
-
-        case 'account.updated':
-          await handleAccountUpdated(event.data.object);
-          break;
-
-        default:
-          console.log(`[StripeWebhook] Unhandled event: ${event.type}`);
-      }
-
-      await db.run('UPDATE stripe_events SET processed = 1 WHERE id = ?', [event.id]);
-
+  try {
+    await dispatch(event);
+    await db.run(`UPDATE stripe_events SET processed = ${DONE} WHERE id = ?`, [event.id]);
     res.json({ received: true });
   } catch (err: any) {
-    // The gate row is intentionally LEFT in place on failure (processed stays 0).
-    // We never auto-release-and-retry a half-processed payment event, because the
-    // handlers are not yet fully transactional and an automatic retry could
-    // double-record money. Events stuck at processed = 0 are the recovery signal:
-    // they can be replayed from the Stripe dashboard once the cause is fixed.
-    // (Full fix, tracked for a later pass: wrap each handler in one db.transaction
-    // so the side effects and the processed flag commit atomically.)
-    console.error(`Error processing webhook ${event?.id}:`, err);
-    res.status(500).send(`Webhook Processing Error: ${err.message}`);
+    stripeWebhookErrors.inc({ reason: 'processing_error', event: event.type });
+    console.error(`[StripeWebhook] ${event.type} ${event.id} failed, Stripe will retry:`, err);
+    await db.run(`UPDATE stripe_events SET processed = ${FAILED} WHERE id = ?`, [event.id]).catch(() => {});
+    res.status(500).send('Webhook processing error');
   }
 });
 
-// ── Handlers ──────────────────────────────────────────────────────────────────
+async function dispatch(event: any): Promise<void> {
+  const obj = event.data.object;
+  switch (event.type) {
+    case 'checkout.session.completed':
+    case 'checkout.session.async_payment_succeeded':
+      return handleCheckoutPaid(obj);
+    case 'checkout.session.expired':
+      return closeUnpaidCheckout(obj, 'expired');
+    case 'checkout.session.async_payment_failed':
+      return closeUnpaidCheckout(obj, 'failed');
+    case 'customer.subscription.created':
+    case 'customer.subscription.updated':
+      return handleSubscriptionChanged(obj);
+    case 'customer.subscription.deleted':
+      return handleSubscriptionDeleted(obj);
+    case 'invoice.payment_succeeded':
+      return handleInvoicePaid(obj);
+    case 'invoice.payment_failed':
+      return handleInvoicePaymentFailed(obj);
+    case 'payment_intent.payment_failed':
+      return handlePaymentIntentFailed(obj);
+    case 'account.updated':
+      return handleAccountUpdated(obj);
+    default:
+      console.log(`[StripeWebhook] Unhandled event: ${event.type}`);
+  }
+}
 
-async function handleCheckoutCompleted(session: any) {
-  const amountTotal = session.amount_total / 100;
-  const { userId, artistId, trackTitle, orderType, printFileName, tier } = session.metadata ?? {};
+// ── Checkout ──────────────────────────────────────────────────────────────────
 
-  // Store orders (2026-10-08): finalize the pending commission rows written
-  // at session creation. One UPDATE covers every line item of the cart.
-  if (orderType === 'store_order') {
-    const r = await db.run(
-      `UPDATE bst_sales SET status = 'completed' WHERE stripe_session_id = ? AND status = 'pending'`,
-      [session.id]
-    );
-    console.log(`[StripeWebhook] store_order ${session.id}: ${r?.changes ?? 0} sale row(s) completed.`);
+const isOurs = (obj: any) => obj?.metadata?.app === STRIPE_APP_TAG;
+
+async function handleCheckoutPaid(session: any) {
+  if (!isOurs(session)) return;
+  // Bank debits etc. complete checkout BEFORE the money arrives; async_payment_succeeded follows.
+  if (session.payment_status === 'unpaid') {
+    console.log(`[StripeWebhook] ${session.id} completed but not paid yet; waiting for the funds.`);
     return;
   }
 
-  // Handle Subscription Checkout and Affiliate Referral logic
-  if (session.mode === 'subscription' || tier) {
-    const subUserId = userId || session.metadata?.userId;
-    if (subUserId) {
-      console.log(`[StripeWebhook] Subscription checkout completed for user: ${subUserId}`);
+  const m = session.metadata;
+  if (m.orderType === 'store_order') return fulfilStoreOrder(session);
+  if (m.orderType === 'print_order') return fulfilPrintOrder(session);
+  if (m.orderType === 'event_ticket') return fulfilEventTicket(session);
+  if (session.mode === 'subscription') return activateSubscription(session);
+  if (m.type === 'booking_deposit') return fulfilBookingDeposit(session);
+  if (m.type === 'booking') return fulfilBooking(session);
+  if (m.trackId) return fulfilTrackPurchase(session);
 
-      // Persist the Stripe customer id + tier right now, keyed by our own userId
-      // from session metadata. Later customer.subscription.* webhooks match on
-      // stripe_customer_id, so without this they would find no user and the tier
-      // would never upgrade; doing it here also makes the upgrade resilient to
-      // event ordering.
-      const bareTier = (tier || session.metadata?.tier) as string | undefined;
-      await db.run(
-        `UPDATE users
-           SET stripe_customer_id = COALESCE(?, stripe_customer_id),
-               subscription_tier = COALESCE(?, subscription_tier),
-               is_pro = 1,
-               onboarded = 1,
-               subscription_status = 'active'
-         WHERE id = ?`,
-        [session.customer ?? null, bareTier ?? null, subUserId]
-      );
-      
-      const referral = await db.get(
-        "SELECT * FROM referrals WHERE referredUserId = ? AND status = 'active'",
-        [subUserId]
-      );
-      
-      if (referral) {
-        const affiliate = await db.get('SELECT * FROM affiliates WHERE id = ?', [referral.affiliateId]);
-        if (affiliate) {
-          const referralCount = affiliate.referralCount || 0;
-          const subPriceCents = session.amount_total || 2900;
-          
-          let rate = 0.20;
-          if (referralCount > 500) rate = 0.40;
-          else if (referralCount > 200) rate = 0.30;
-          
-          const amountCents = Math.round(subPriceCents * rate);
-          if (amountCents > 0) {
-            const commissionId = `comm_${Math.random().toString(36).substr(2, 9)}`;
-            const realPaymentId = session.id;
-            
-            await db.run(
-              `INSERT INTO affiliate_commissions (id, tenantId, affiliateId, referredUserId, amountCents, subscriptionPaymentId, payoutStatus)
-               VALUES (?, ?, ?, ?, ?, ?, ?)`,
-              [commissionId, affiliate.tenantId || 'default', affiliate.id, subUserId, amountCents, realPaymentId, 'pending']
-            );
-            
-            await db.run(
-              'UPDATE affiliates SET earningsCents = earningsCents + ? WHERE id = ?',
-              [amountCents, affiliate.id]
-            );
-            
-            console.log(`[StripeWebhook] Confirmed real commission of ${amountCents} cents for affiliate ${affiliate.id}`);
-          }
-        }
-      }
-    }
-  }
+  // Money arrived and nothing knows what it bought. Fail loudly: it stays visible in Stripe and in our logs.
+  throw new Error(`No fulfilment rule for paid checkout ${session.id}`);
+}
 
-  // Handle Print-on-Demand (POD) Order Fulfillment
-  if (orderType === 'print_order' || session.metadata?.order_type === 'print_order') {
-    const updatedUser = userId || session.metadata?.userId;
-    if (!updatedUser) {
-      console.warn('[StripeWebhook] Missing userId in print order checkout metadata', session.id);
-      return;
-    }
+async function closeUnpaidCheckout(session: any, status: 'expired' | 'failed') {
+  if (!isOurs(session)) return;
+  await db.run(`UPDATE bst_sales SET status = ? WHERE stripe_session_id = ? AND status = 'pending'`, [status, session.id]);
+  await db.run(`UPDATE printorders SET status = ? WHERE paymentintentid = ? AND status = 'pending'`, [status, session.id]);
+}
 
-    const subtotal = amountTotal / 1.08; // reconstruct before tax
-    const zooCostEstimate = subtotal / 1.7; // reconstruct zoo pricing
-    const profitEstimate = subtotal - zooCostEstimate;
+const dollars = (session: any) => (session.amount_total ?? 0) / 100;
+const cents = (n: number) => Math.round(n * 100) / 100;
 
-    // Check if printing order is already inserted in local database (pre-created or webhook-driven)
-    const existingOrder = await db.get(
-      'SELECT id FROM printorders WHERE paymentintentid = ?',
-      [session.id]
+/** ledger_transactions.stripe_session_id is UNIQUE, so one session can only ever be booked once. */
+async function alreadyBooked(sessionId: string) {
+  return !!(await db.get('SELECT id FROM ledger_transactions WHERE stripe_session_id = ?', [sessionId]));
+}
+
+async function fulfilStoreOrder(session: any) {
+  const r = await db.run(
+    `UPDATE bst_sales SET status = 'completed' WHERE stripe_session_id = ? AND status IN ('pending', 'expired', 'failed')`,
+    [session.id]
+  );
+  if ((r?.changes ?? 0) > 0) return;
+  const existing = await db.get('SELECT id FROM bst_sales WHERE stripe_session_id = ?', [session.id]);
+  if (!existing) throw new Error(`Paid store order ${session.id} has no recorded sale rows`);
+}
+
+/** Single-track purchase (/payments/create-checkout-session and /bandcamp/sell-direct). */
+async function fulfilTrackPurchase(session: any) {
+  const { trackId, userId } = session.metadata;
+  if (!userId) throw new Error(`Track purchase ${session.id} has no buyer`);
+  if (await db.get('SELECT id FROM bst_sales WHERE stripe_session_id = ?', [session.id])) return;
+
+  const track = await db.get<any>('SELECT id, user_id, title FROM tracks WHERE id = ?', [Number(trackId)]);
+  const gross = dollars(session);
+  const rate = Number(session.metadata.commissionRate ?? 0.15);
+  const platform = cents(gross * rate);
+  await db.run(
+    `INSERT INTO bst_sales (product_id, seller_id, buyer_id, track_id, amount, seller_revenue, platform_revenue, stripe_session_id, status, quantity, commission_rate)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'completed', 1, ?)`,
+    [String(trackId), track?.userId ?? null, userId, Number(trackId), gross, cents(gross - platform), platform, session.id, rate]
+  );
+  eventBus.emit(EVENTS.SALE_COMPLETED, { userId, targetId: trackId, targetType: 'TRACK', amount: gross });
+  eventBus.emit(EVENTS.PAYMENT_SUCCEEDED, { session, userId, amount: gross });
+}
+
+async function fulfilEventTicket(session: any) {
+  const { userId, eventId } = session.metadata;
+  const quantity = Number(session.metadata.tickets) || 1;
+  await db.transaction(async (tx: any) => {
+    const marker = `Ticket checkout ${session.id}`;
+    if (await tx.get('SELECT id FROM ledger_transactions WHERE stripe_session_id = ?', [session.id])) return;
+    await tx.run(
+      `INSERT INTO ledger_transactions (id, tenant_id, user_id, type, amount, status, stripe_session_id, metadata)
+       VALUES (?, 'default', ?, ?, ?, 'completed', ?, ?)`,
+      [`tx_${session.id}`, userId, LedgerTransactionType.PAYMENT, dollars(session), session.id, JSON.stringify({ eventId, quantity })]
     );
-
-    if (existingOrder) {
-      await db.run(
-        `UPDATE printorders 
-         SET status = 'processing', zoocostestimate = ?, profitestimate = ?
-         WHERE id = ?`,
-        [zooCostEstimate, profitEstimate, existingOrder.id]
-      );
-    } else {
-      // Build mock print cart item based on details
-      const items = [{ name: 'Acoustic Cover Screenprint Custom poster', price: subtotal, quantity: 1, format: 'Apparel/Poster' }];
-      const parsedShipping = session.shipping_details ? {
-        name: session.shipping_details.name,
-        address: session.shipping_details.address
-      } : { name: session.customer_details?.name || 'Customer', address: 'Digital/Fulfillment Standard' };
-
-      await db.run(
-        `INSERT INTO printorders (userid, paymentintentid, customeremail, cart, shippingaddress, amountcharged, zoocostestimate, profitestimate, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [
-          updatedUser,
-          session.id,
-          session.customer_details?.email || 'fulfillment@sonicstream.net',
-          JSON.stringify(items),
-          parsedShipping ? (typeof parsedShipping === 'string' ? parsedShipping : JSON.stringify(parsedShipping)) : '',
-          amountTotal,
-          zooCostEstimate,
-          profitEstimate,
-          'processing'
-        ]
+    for (const [suffix, account, amount] of [['a', 'PROCESSOR', -dollars(session)], ['b', 'PLATFORM', dollars(session)]] as const) {
+      await tx.run(
+        `INSERT INTO ledger_entries (id, tenant_id, transaction_id, account_type, type, amount, description)
+         VALUES (?, 'default', ?, ?, ?, ?, ?)`,
+        [`ent_${session.id}_${suffix}`, `tx_${session.id}`, account, amount > 0 ? 'credit' : 'debit', amount, marker]
       );
     }
+    await tx.run('UPDATE events SET tickets_available = tickets_available - ? WHERE id = ?', [quantity, Number(eventId)]);
+    await tx.run(
+      'INSERT INTO event_sales (event_id, user_id, tickets, amount) VALUES (?, ?, ?, ?)',
+      [Number(eventId), userId, quantity, dollars(session)]
+    );
+  });
+  await notify(userId, 'order_status_update', `Your ${quantity} event ticket${quantity > 1 ? 's are' : ' is'} confirmed.`);
+}
 
-    // Capture double-entry accounting for the custom POD merchandise sale
-    await LedgerService.createBalancedTransaction({
-      tenantId: 'default',
-      type: LedgerTransactionType.PAYMENT,
-      description: `Merch POD Fulfillment: ${printFileName || 'Art Poster Print'}`,
-      stripeSessionId: session.id,
-      metadata: { buyerId: updatedUser, grossAmount: amountTotal },
-      entries: [
-        { accountType: 'PROCESSOR', amount: -amountTotal },
-        { accountType: 'PLATFORM', amount: profitEstimate },
-        { accountType: 'USER', userId: updatedUser, amount: zooCostEstimate }
-      ],
-    });
+async function fulfilPrintOrder(session: any) {
+  const { userId, printFileName } = session.metadata;
+  if (!userId) throw new Error(`Print order ${session.id} has no buyer`);
+  const total = dollars(session);
+  // Prints are sold at a 70% markup; checkout charges the item prices with no tax line.
+  const cost = cents(total / 1.7);
+  const profit = cents(total - cost);
 
-    await notify(updatedUser, 'order_status_update', `Your print merchandise order has been processed and forwarded to our automated print fulfillment partner!`);
-    
+  const order = await db.get<any>('SELECT id FROM printorders WHERE paymentintentid = ?', [session.id]);
+  if (order) {
     await db.run(
-      `INSERT INTO adminlogs (adminid, action, targettype, targetid, details)
-       VALUES (?, ?, ?, ?, ?)`,
+      `UPDATE printorders SET status = 'processing', amountcharged = ?, zoocostestimate = ?, profitestimate = ? WHERE id = ?`,
+      [total, cost, profit, order.id]
+    );
+  } else {
+    await db.run(
+      `INSERT INTO printorders (userid, paymentintentid, customeremail, cart, shippingaddress, amountcharged, zoocostestimate, profitestimate, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'processing')`,
       [
-        1,
-        'print_order_fulfilled',
-        'user',
-        updatedUser,
-        `Successful checkout for print order. Session: ${session.id}, Total: $${amountTotal}`
+        userId, session.id, session.customer_details?.email ?? null,
+        JSON.stringify([{ name: printFileName || 'Print order', price: total, quantity: 1 }]),
+        session.metadata.shippingAddress ?? JSON.stringify(session.shipping_details ?? {}),
+        total, cost, profit,
       ]
     );
-
-    eventBus.emit(EVENTS.PAYMENT_SUCCEEDED, { session, amount: amountTotal });
-    return;
   }
 
-  if (!userId || !artistId) {
-    console.warn('[StripeWebhook] Missing metadata in checkout session', session.id);
-    return;
-  }
-
-  const artist   = await db.get('SELECT tenant_id FROM users WHERE id = ?', [artistId]);
-  const tenantId = artist?.tenant_id ?? 'default';
-
-  const { platformFee, artistAmount } = await PricingService.calculateSplit(amountTotal, artistId);
-
+  if (await alreadyBooked(session.id)) return;
   await LedgerService.createBalancedTransaction({
-    tenantId,
+    tenantId: 'default',
     type: LedgerTransactionType.PAYMENT,
-    description: `Sale: ${trackTitle ?? 'Music Purchase'}`,
+    description: `Print order: ${printFileName || 'Poster'}`,
     stripeSessionId: session.id,
-    metadata: { buyerId: userId, grossAmount: amountTotal },
+    metadata: { buyerId: userId, grossAmount: total, printCost: cost, profit },
+    // The print cost is ours to pay the printer. It used to be credited to the BUYER's withdrawable wallet.
     entries: [
-      { accountType: 'PROCESSOR', amount: -amountTotal },
-      { accountType: 'USER',      userId: artistId, amount: artistAmount },
-      { accountType: 'PLATFORM',  amount: platformFee },
+      { accountType: 'PROCESSOR', amount: -total },
+      { accountType: 'PLATFORM', amount: total },
     ],
   });
-
-  eventBus.emit(EVENTS.PAYMENT_SUCCEEDED, { session, artistId, amount: amountTotal });
+  await notify(userId, 'order_status_update', 'Payment received. Your print order is being processed.');
+  eventBus.emit(EVENTS.PAYMENT_SUCCEEDED, { session, userId, amount: total });
 }
 
-async function handleSubscriptionCreated(sub: any) {
-  const tier = sub.metadata?.tier ?? resolveTierFromPriceId(sub.items?.data?.[0]?.price?.id);
-  await db.run(
-    `UPDATE users
-     SET subscription_tier = ?, is_pro = 1, subscription_status = 'active',
-         stripe_subscription_id = ?, subscription_period_end = ?
-     WHERE stripe_customer_id = ?`,
-    [tier, sub.id, new Date(sub.current_period_end * 1000).toISOString(), sub.customer]
+async function fulfilBooking(session: any) {
+  const { userId, artistId } = session.metadata;
+  if (!userId || !artistId) throw new Error(`Booking payment ${session.id} is missing its buyer or artist`);
+  if (await alreadyBooked(session.id)) return;
+
+  const total = dollars(session);
+  const artist = await db.get<any>('SELECT tenant_id FROM users WHERE id = ?', [artistId]);
+  const paidViaConnect = session.metadata.settlement === 'connect';
+  const platformFee = paidViaConnect
+    ? cents(Number(session.metadata.platformFeeCents) / 100)
+    : (await PricingService.calculateSplit(total, artistId)).platformFee;
+
+  await LedgerService.createBalancedTransaction({
+    tenantId: artist?.tenantId ?? 'default',
+    type: LedgerTransactionType.PAYMENT,
+    description: 'Booking payment',
+    stripeSessionId: session.id,
+    metadata: { buyerId: userId, artistId, grossAmount: total, settlement: paidViaConnect ? 'connect' : 'wallet' },
+    // With Connect, Stripe already sent the artist their share. Crediting the wallet too would pay them twice.
+    entries: paidViaConnect
+      ? [
+          { accountType: 'PROCESSOR', amount: -platformFee },
+          { accountType: 'PLATFORM', amount: platformFee },
+        ]
+      : [
+          { accountType: 'PROCESSOR', amount: -total },
+          { accountType: 'USER', userId: artistId, amount: cents(total - platformFee) },
+          { accountType: 'PLATFORM', amount: platformFee },
+        ],
+  });
+  eventBus.emit(EVENTS.PAYMENT_SUCCEEDED, { session, userId, artistId, amount: total });
+}
+
+async function fulfilBookingDeposit(session: any) {
+  const bookingId = Number(session.metadata.bookingId);
+  const booking = await db.get<any>(
+    `SELECT b.id, b.user_id, a.user_id AS artist_user_id, u.tenant_id
+     FROM bookings b JOIN artists a ON a.id = b.artist_id LEFT JOIN users u ON u.id = a.user_id
+     WHERE b.id = ?`,
+    [bookingId]
   );
+  if (!booking?.artistUserId) throw new Error(`Deposit ${session.id} paid for unknown booking ${bookingId}`);
+
+  const amount = dollars(session);
+  if (!(await alreadyBooked(session.id))) {
+    await LedgerService.createBalancedTransaction({
+      tenantId: booking.tenantId ?? 'default',
+      type: LedgerTransactionType.PAYMENT,
+      description: `Booking deposit #${bookingId}`,
+      stripeSessionId: session.id,
+      metadata: { buyerId: booking.userId, bookingId },
+      entries: [
+        { accountType: 'PROCESSOR', amount: -amount },
+        { accountType: 'USER', userId: booking.artistUserId, amount },
+      ],
+    });
+  }
+  await db.run(`UPDATE bookings SET status = 'scheduled', payment_status = 'deposit_paid' WHERE id = ?`, [bookingId]);
+  await notify(booking.userId, 'booking_confirmed', `Your $${amount.toFixed(2)} deposit was received. Booking #${bookingId} is scheduled.`);
+  await notify(booking.artistUserId, 'event_confirmed', `A $${amount.toFixed(2)} deposit was paid for booking #${bookingId}. It is now scheduled.`);
 }
 
-async function handleSubscriptionUpdated(sub: any) {
-  const tier  = sub.metadata?.tier ?? resolveTierFromPriceId(sub.items?.data?.[0]?.price?.id);
-  const isPro = ['active', 'trialing'].includes(sub.status) ? 1 : 0;
+// ── Subscriptions ─────────────────────────────────────────────────────────────
+
+async function activateSubscription(session: any) {
+  const { userId, tier } = session.metadata;
+  if (!userId || !tier) throw new Error(`Subscription checkout ${session.id} is missing its user or tier`);
+
+  // Keyed by our own user id. Later customer.subscription.* events match on the ids stored here.
+  const r = await db.run(
+    `UPDATE users
+       SET stripe_customer_id = COALESCE(?, stripe_customer_id),
+           stripe_subscription_id = COALESCE(?, stripe_subscription_id),
+           subscription_tier = ?, is_pro = 1, onboarded = 1, subscription_status = 'active'
+     WHERE id = ?`,
+    [session.customer ?? null, session.subscription ?? null, tier, userId]
+  );
+  if ((r?.changes ?? 0) === 0) throw new Error(`Subscription ${session.id} paid by unknown user ${userId}`);
+
+  await recordAffiliateCommission(session, userId, tier);
+  eventBus.emit(EVENTS.PAYMENT_SUCCEEDED, { session, userId, amount: dollars(session) });
+}
+
+async function recordAffiliateCommission(session: any, userId: string, tier: string) {
+  const paid = session.amount_total ?? 0;
+  if (paid <= 0) return;
+  // These tables were created with unquoted camelCase names, which Postgres folds to lowercase.
+  // The quoted aliases give one shape on both engines.
+  const affiliate = await db.get<any>(
+    `SELECT a.id AS "id", a.tenantId AS "tenantId", a.referralCount AS "referralCount"
+     FROM referrals r JOIN affiliates a ON a.id = r.affiliateId
+     WHERE r.referredUserId = ? AND r.status = 'active'`,
+    [userId]
+  );
+  if (!affiliate) return;
+
+  const count = affiliate.referralCount || 0;
+  const rate = count > 500 ? 0.4 : count > 200 ? 0.3 : 0.2;
+  const amount = Math.round(paid * rate);
+  await db.transaction(async (tx: any) => {
+    // The id is derived from the session, so a retried event cannot pay the affiliate twice.
+    const r = await tx.run(
+      `INSERT INTO affiliate_commissions (id, tenantId, affiliateId, referredUserId, amountCents, subscriptionPaymentId, payoutStatus)
+       VALUES (?, ?, ?, ?, ?, ?, 'pending') ON CONFLICT (id) DO NOTHING`,
+      [`comm_${session.id}`, affiliate.tenantId || 'default', affiliate.id, userId, amount, session.id]
+    );
+    if ((r?.changes ?? 0) === 1) {
+      await tx.run('UPDATE affiliates SET earningsCents = COALESCE(earningsCents, 0) + ? WHERE id = ?', [amount, affiliate.id]);
+    }
+  });
+  console.log(`[StripeWebhook] ${tier} commission of ${amount} cents recorded for affiliate ${affiliate.id}`);
+}
+
+/** Newer Stripe API versions moved the period from the subscription onto its items. */
+export function subscriptionPeriodEnd(sub: any): string | null {
+  const ts = sub.current_period_end ?? sub.items?.data?.[0]?.current_period_end;
+  return ts ? new Date(ts * 1000).toISOString() : null;
+}
+
+/** A customer can have an old and a new subscription; only the one on file may change the account. */
+const CURRENT_SUB = `stripe_customer_id = ? AND (stripe_subscription_id = ? OR stripe_subscription_id IS NULL)`;
+
+async function handleSubscriptionChanged(sub: any) {
+  // 'incomplete' means the first payment has not succeeded: grant nothing, change nothing.
+  if (sub.status === 'incomplete') return;
+
+  if (['canceled', 'unpaid', 'incomplete_expired'].includes(sub.status)) {
+    await db.run(
+      `UPDATE users SET subscription_tier = 'free', is_pro = 0, subscription_status = ? WHERE ${CURRENT_SUB}`,
+      [sub.status, sub.customer, sub.id]
+    );
+    return;
+  }
+
+  // The price decides the tier: it changes on a portal upgrade, while metadata keeps the original.
+  const tier = tierFromPriceId(sub.items?.data?.[0]?.price?.id) ?? sub.metadata?.tier ?? null;
+  const isPro = ['active', 'trialing', 'past_due'].includes(sub.status) ? 1 : 0;
   await db.run(
     `UPDATE users
-     SET subscription_tier = ?, is_pro = ?, subscription_status = ?,
-         subscription_period_end = ?
-     WHERE stripe_customer_id = ?`,
-    [tier, isPro, sub.status, new Date(sub.current_period_end * 1000).toISOString(), sub.customer]
+     SET subscription_tier = COALESCE(?, subscription_tier), is_pro = ?, subscription_status = ?,
+         stripe_subscription_id = ?, subscription_period_end = COALESCE(?, subscription_period_end)
+     WHERE ${CURRENT_SUB}`,
+    [tier, isPro, sub.status, sub.id, subscriptionPeriodEnd(sub), sub.customer, sub.id]
   );
 }
 
 async function handleSubscriptionDeleted(sub: any) {
+  const user = await db.get<{ id: string }>(`SELECT id FROM users WHERE ${CURRENT_SUB}`, [sub.customer, sub.id]);
+  if (!user) return;
   await db.run(
-    `UPDATE users
-     SET subscription_tier = 'free', is_pro = 0,
-         subscription_status = 'canceled', stripe_subscription_id = NULL
-     WHERE stripe_customer_id = ?`,
-    [sub.customer]
+    `UPDATE users SET subscription_tier = 'free', is_pro = 0, subscription_status = 'canceled', stripe_subscription_id = NULL
+     WHERE id = ?`,
+    [user.id]
   );
-  const user = await db.get<{ id: string }>('SELECT id FROM users WHERE stripe_customer_id = ?', [sub.customer]);
-  if (user?.id) {
-    await notify(user.id, 'subscription_cancelled',
-      'Your SonicStream subscription was cancelled. You have been moved to the free plan.'
-    );
-  }
+  await notify(user.id, 'subscription_cancelled', 'Your SonicStream subscription has ended. You are now on the free plan.');
   eventBus.emit(EVENTS.SUBSCRIPTION_CANCELLED, { customerId: sub.customer });
 }
 
+const invoiceSubscription = (invoice: any): string | undefined =>
+  invoice.subscription ?? invoice.parent?.subscription_details?.subscription;
+
 async function handleInvoicePaid(invoice: any) {
-  if (!invoice.subscription) return; // one-time — handled by checkout.session.completed
+  const subId = invoiceSubscription(invoice);
+  if (!subId) return; // one-time payments are handled by checkout.session.completed
+  const ts = invoice.lines?.data?.[0]?.period?.end;
   await db.run(
     `UPDATE users SET subscription_status = 'active', is_pro = 1,
-       subscription_period_end = ?
-     WHERE stripe_customer_id = ?`,
-    [new Date(invoice.period_end * 1000).toISOString(), invoice.customer]
+       subscription_period_end = COALESCE(?, subscription_period_end)
+     WHERE ${CURRENT_SUB}`,
+    [ts ? new Date(ts * 1000).toISOString() : null, invoice.customer, subId]
   );
 }
 
 async function handleInvoicePaymentFailed(invoice: any) {
-  await db.run(
-    `UPDATE users SET subscription_status = 'past_due' WHERE stripe_customer_id = ?`,
-    [invoice.customer]
+  const subId = invoiceSubscription(invoice);
+  if (!subId) return;
+  const user = await db.get<{ id: string }>(`SELECT id FROM users WHERE ${CURRENT_SUB}`, [invoice.customer, subId]);
+  if (!user) return;
+  paymentFailures.inc();
+  await db.run(`UPDATE users SET subscription_status = 'past_due' WHERE id = ?`, [user.id]);
+  await notify(user.id, 'payment_failed',
+    `Your payment failed (attempt ${invoice.attempt_count}). Please update your payment method to keep your subscription active.`
   );
-  const user = await db.get<{ id: string }>('SELECT id FROM users WHERE stripe_customer_id = ?', [invoice.customer]);
-  if (user?.id) {
-    await notify(user.id, 'payment_failed',
-      `Your payment failed (attempt ${invoice.attempt_count}). ` +
-      `Please update your payment method to keep your subscription active.`
-    );
-  }
   eventBus.emit(EVENTS.PAYMENT_FAILED, { customerId: invoice.customer, invoiceId: invoice.id });
 }
 
 async function handlePaymentIntentFailed(pi: any) {
+  if (!isOurs(pi) || !pi.metadata.userId) return;
   const reason = pi.last_payment_error?.message ?? 'Payment declined';
-  console.warn(`[StripeWebhook] PaymentIntent ${pi.id} failed: ${reason}`);
-  const { userId } = pi.metadata ?? {};
-  if (userId) {
-    await notify(userId, 'payment_failed',
-      `Your payment could not be processed: ${reason}. Please try again or update your payment method.`
-    );
-  }
+  await notify(pi.metadata.userId, 'payment_failed',
+    `Your payment could not be processed: ${reason}. Please try again or update your payment method.`
+  );
 }
 
 async function handleAccountUpdated(account: any) {
-  if (account.details_submitted && account.payouts_enabled) {
-    await db.run('UPDATE users SET payout_enabled = 1 WHERE stripe_account_id = ?', [account.id]);
-  }
+  const enabled = account.details_submitted && account.payouts_enabled ? 1 : 0;
+  await db.run('UPDATE users SET payout_enabled = ? WHERE stripe_account_id = ?', [enabled, account.id]);
 }
 
-/** Map Stripe price IDs → internal tier names. Update with your real price IDs. */
-function resolveTierFromPriceId(priceId?: string): string {
-  if (!priceId) return 'star';
-  const map: Record<string, string> = {
-    [process.env.STRIPE_PRICE_STAR_MONTHLY       ?? '']: 'star',
-    [process.env.STRIPE_PRICE_STAR_ANNUAL        ?? '']: 'star',
-    [process.env.STRIPE_PRICE_VISIONARY_MONTHLY  ?? '']: 'visionary',
-    [process.env.STRIPE_PRICE_VISIONARY_ANNUAL   ?? '']: 'visionary',
-    [process.env.STRIPE_PRICE_PRO_MONTHLY        ?? '']: 'pro',
-    [process.env.STRIPE_PRICE_PRO_ANNUAL         ?? '']: 'pro',
-    [process.env.STRIPE_PRICE_ENTERPRISE_MONTHLY ?? '']: 'enterprise',
-    [process.env.STRIPE_PRICE_ENTERPRISE_ANNUAL  ?? '']: 'enterprise',
-    [process.env.STRIPE_PRICE_ENTERPRISE         ?? '']: 'enterprise',
-  };
-  return map[priceId] ?? 'star';
+/** Stripe price id → tier. Null when it is not one of ours; never guess a paid tier. */
+export function tierFromPriceId(priceId?: string): string | null {
+  if (!priceId) return null;
+  for (const tier of ['star', 'visionary', 'pro', 'enterprise']) {
+    for (const cycle of ['MONTHLY', 'ANNUAL']) {
+      if (process.env[`STRIPE_PRICE_${tier.toUpperCase()}_${cycle}`] === priceId) return tier;
+    }
+  }
+  return null;
 }
 
 export default router;

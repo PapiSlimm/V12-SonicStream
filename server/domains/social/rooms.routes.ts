@@ -9,7 +9,7 @@ const router = Router();
 // 1. LIST ROOMS (Live + Discovery)
 router.get('/', authenticateToken, async (req: AuthRequest, res) => {
   const rooms = await all<Room>(`
-    SELECT r.*, u.name as hostName, u.avatar_url as hostAvatar,
+    SELECT r.*, u.name as "hostName", u.avatar_url as "hostAvatar",
            (SELECT COUNT(*) FROM room_participants WHERE roomId = r.id) as participant_count
     FROM rooms r
     JOIN users u ON r.hostId = u.id

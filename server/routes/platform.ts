@@ -8,6 +8,7 @@
  * Every endpoint is DB-backed; nothing fakes success it did not perform.
  */
 import { Router } from 'express';
+import { STRIPE_APP_TAG } from '../domains/finance/stripe.service.js';
 import Stripe from 'stripe';
 import { authenticateToken, AuthRequest } from '../domains/identity/auth.js';
 import { all, get, run } from '../db.js';
@@ -39,16 +40,16 @@ const shapeProductRow = (row: any): any => {
   return {
     ...row,
     id: row.id,
-    sellerId: row.user_id ?? row.sellerId ?? '',
-    sellerName: row.seller_name ?? row.sellerName,
+    sellerId: row.userId ?? row.sellerId ?? '',
+    sellerName: row.sellerName,
     type: row.kind || 'product',
     price: Number.isFinite(priceNum) ? priceNum : 0,
-    imageUrl: looksUrl ? src : (row.image_url || row.imageUrl || undefined),
+    imageUrl: looksUrl ? src : (row.imageUrl || undefined),
     name: row.name || 'Untitled',
     description: row.description || '',
     status: row.status || 'published',
-    isOfficial: row.created_by === 'bst' || row.created_by === 'system',
-    createdAt: row.published_at || row.created_at || row.createdAt,
+    isOfficial: row.createdBy === 'bst' || row.createdBy === 'system',
+    createdAt: row.publishedAt || row.createdAt,
   };
 };
 
@@ -175,8 +176,9 @@ router.get('/digital/download/:sessionId/:trackId', authenticateToken, async (re
   const track = await get<any>('SELECT * FROM tracks WHERE id = ?', [req.params.trackId]);
   if (!track) throw new AppError('Track not found', 404);
   const owns = track.userId === uid(req) || track.ownerUserId === uid(req);
-  const sale = await get('SELECT id FROM bst_sales WHERE buyer_id = ? AND track_id = ?', [uid(req), req.params.trackId])
-    || await get('SELECT id FROM direct_sales WHERE track_id = ?', [req.params.trackId]);
+  const sale = await get(
+    // 'completed' only: rows are created as 'pending' the moment a checkout OPENS, before anyone pays.
+    "SELECT id FROM bst_sales WHERE buyer_id = ? AND track_id = ? AND status = 'completed'", [uid(req), req.params.trackId]);
   if (!owns && !sale) throw new AppError('Purchase not found for this track', 402);
   const url = track.fileUrl || track.streamUrl;
   if (!url) throw new AppError('Audio file not available', 404);
@@ -243,7 +245,7 @@ router.post('/sales/checkout', authenticateToken, async (req: AuthRequest, res) 
     line_items,
     success_url: `${config.APP_URL}/store/success?session_id={CHECKOUT_SESSION_ID}`,
     cancel_url: `${config.APP_URL}/store`,
-    metadata: { userId: String(uid(req) || ''), orderType: 'store_order' },
+    metadata: { userId: String(uid(req) || ''), orderType: 'store_order', app: STRIPE_APP_TAG },
   });
 
   // Pending commission rows, one per line item — finalized by the webhook.
@@ -255,7 +257,7 @@ router.post('/sales/checkout', authenticateToken, async (req: AuthRequest, res) 
       `INSERT INTO bst_sales (product_id, seller_id, buyer_id, track_id, amount, seller_revenue, platform_revenue, stripe_session_id, status, quantity, commission_rate)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
       [r.productId, r.sellerId, uid(req), r.trackId, grossUsd, sellerUsd, platformUsd, session.id, r.qty, r.rate]
-    ).catch((e: any) => console.error('[checkout] failed to record pending sale:', e?.message));
+    );
   }
 
   res.json({ url: session.url });

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { authenticateToken, AuthRequest } from '../identity/auth.js';
-import { run, get } from '../../db.js';
+import { run, get, sqlSince } from '../../db.js';
 import { AppError } from '../../middleware/error.js';
 import { config } from '../../config.js';
 import { StripeService } from './stripe.service.js';
@@ -24,11 +24,11 @@ async function getDemandScore(artistId: string): Promise<number> {
   // Replace with a more sophisticated signal (views, plays, wishlist) as the
   // platform grows.
   const row = await get<{ count: number }>(
-    `SELECT COUNT(*) AS count FROM bookings
-     WHERE artist_id = ? AND created_at > datetime('now', '-7 days')`,
+    `SELECT COUNT(*) AS count FROM bookings b JOIN artists a ON a.id = b.artist_id
+     WHERE a.user_id = ? AND b.created_at > ${sqlSince('7 days')}`,
     [artistId]
   );
-  const bookings = row?.count ?? 0;
+  const bookings = Number(row?.count ?? 0);
   // Normalise: 0 bookings = 1.0 (baseline), 10+ bookings = 2.0 (peak surge)
   return Math.min(2.0, 1.0 + bookings / 10);
 }
@@ -37,10 +37,10 @@ async function getDemandScore(artistId: string): Promise<number> {
 
 router.post('/booking/checkout', authenticateToken, async (req: AuthRequest, res) => {
   const { artistId, amount } = req.body; // amount in cents
-  if (!amount || amount < 500) throw new AppError('Minimum booking is $5', 400);
+  if (!Number.isInteger(amount) || amount < 500) throw new AppError('Minimum booking is $5', 400);
 
   const artist = await get<any>(
-    'SELECT id, email, stripe_account_id, loyalty_score FROM users WHERE id = ?',
+    'SELECT id, email, stripe_account_id, payout_enabled, loyalty_score FROM users WHERE id = ?',
     [artistId]
   );
   if (!artist) throw new AppError('Artist not found', 404);
@@ -52,19 +52,26 @@ router.post('/booking/checkout', authenticateToken, async (req: AuthRequest, res
     role:          'buyer',
     demandScore,
     supplyScore:   1.0,
-    loyaltyScore:  artist.loyalty_score ?? 0.5,
+    loyaltyScore:  artist.loyaltyScore ?? 0.5,
     fraudRiskScore: 0.1,
   };
 
   const feePercentage = DynamicPricingService.calculateMarketplaceFee(ctx);
   const platformFee   = Math.round(amount * feePercentage);
 
+  // Pay the artist directly only once Stripe has cleared their account to receive money.
+  const viaConnect = !!artist.stripeAccountId && !!artist.payoutEnabled;
+
   const session = await StripeService.createCheckoutSession({
     amount,
     currency: 'usd',
-    artistStripeAccountId: artist.stripe_account_id,
+    artistStripeAccountId: viaConnect ? artist.stripeAccountId : undefined,
     platformFee,
-    metadata: { userId: req.user!.id, artistId, type: 'booking' },
+    productName: 'Artist booking',
+    metadata: {
+      userId: req.user!.id, artistId: String(artistId), type: 'booking',
+      settlement: viaConnect ? 'connect' : 'wallet', platformFeeCents: String(platformFee),
+    },
     successUrl: `${config.APP_URL}/booking/success?session_id={CHECKOUT_SESSION_ID}`,
     cancelUrl:  `${config.APP_URL}/booking/cancel`,
   });
@@ -130,7 +137,11 @@ router.post('/checkout', authenticateToken, async (req: AuthRequest, res) => {
   const priceId = PRICE_FOR[`${bare}_${cyc}`];
   if (!priceId) throw new AppError(`Unknown or unconfigured price for tier: ${tier} (${cyc})`, 400);
 
-  const user = await get<any>('SELECT email, stripe_customer_id FROM users WHERE id = ?', [req.user!.id]);
+  const user = await get<any>('SELECT email, stripe_customer_id, stripe_subscription_id, subscription_status FROM users WHERE id = ?', [req.user!.id]);
+  // A second checkout would start a second subscription and bill the member twice.
+  if (user?.stripeSubscriptionId && ['active', 'trialing', 'past_due'].includes(user.subscriptionStatus)) {
+    throw new AppError('You already have a subscription. Change or cancel it from Manage Billing.', 409);
+  }
 
   const onboarding = !!req.body?.onboarding;
   const session = await StripeService.createSubscriptionCheckoutSession({
@@ -186,7 +197,7 @@ router.post('/connect', authenticateToken, async (req: AuthRequest, res) => {
   const userId = req.user!.id;
   const user = await get<any>('SELECT email, stripe_account_id FROM users WHERE id = ?', [userId]);
 
-  let accountId = user?.stripe_account_id;
+  let accountId = user?.stripeAccountId;
   if (!accountId) {
     const account = await StripeService.createConnectAccount(userId, user.email);
     accountId = account.id;
@@ -200,8 +211,8 @@ router.post('/connect', authenticateToken, async (req: AuthRequest, res) => {
 router.get('/connect-refresh', authenticateToken, async (req: AuthRequest, res) => {
   const userId = req.user!.id;
   const user = await get<any>('SELECT stripe_account_id FROM users WHERE id = ?', [userId]);
-  if (!user?.stripe_account_id) throw new AppError('Connect account not found', 404);
-  const { url } = await StripeService.createOnboardingLink(user.stripe_account_id, 'dashboard/payouts');
+  if (!user?.stripeAccountId) throw new AppError('Connect account not found', 404);
+  const { url } = await StripeService.createOnboardingLink(user.stripeAccountId, 'dashboard/payouts');
   res.redirect(url);
 });
 

@@ -82,7 +82,7 @@ router.get('/v12/auto-dj', authenticateToken, async (req, res) => {
 router.get('/admin/analytics', authenticateToken, async (req: AuthRequest, res) => {
   // Check if admin (simplified for this demo)
   const user = await get<any>('SELECT user_type FROM users WHERE id = ?', [req.user?.id]);
-  if (user?.user_type !== 'admin') {
+  if (user?.userType !== 'admin') {
     return res.status(403).json({ error: 'Admin access required' });
   }
 

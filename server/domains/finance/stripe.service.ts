@@ -1,5 +1,18 @@
 import Stripe from 'stripe';
 
+/**
+ * One live Stripe account serves every V12 app, and Stripe delivers every app's events to every endpoint.
+ * All SonicStream checkouts carry this tag so the webhook can tell our money from a sibling app's.
+ */
+export const STRIPE_APP_TAG = 'sonicstream';
+
+export const STRIPE_WEBHOOK_EVENTS = [
+  'checkout.session.completed', 'checkout.session.async_payment_succeeded',
+  'checkout.session.async_payment_failed', 'checkout.session.expired',
+  'customer.subscription.created', 'customer.subscription.updated', 'customer.subscription.deleted',
+  'invoice.payment_succeeded', 'invoice.payment_failed', 'payment_intent.payment_failed', 'account.updated',
+];
+
 export class StripeService {
   private static stripe: Stripe | null = null;
 
@@ -28,6 +41,7 @@ export class StripeService {
     currency?: string;
     artistStripeAccountId?: string;
     platformFee?: number;              // in cents
+    productName?: string;
     metadata?: Record<string, string>;
     successUrl: string;
     cancelUrl: string;
@@ -39,12 +53,12 @@ export class StripeService {
       line_items: [{
         price_data: {
           currency: params.currency ?? 'usd',
-          product_data: { name: params.metadata?.trackTitle ?? 'Music Purchase' },
+          product_data: { name: params.productName ?? params.metadata?.trackTitle ?? 'Music Purchase' },
           unit_amount: params.amount,
         },
         quantity: 1,
       }],
-      metadata: params.metadata ?? {},
+      metadata: { ...params.metadata, app: STRIPE_APP_TAG },
       success_url: params.successUrl,
       cancel_url: params.cancelUrl,
     };
@@ -90,7 +104,9 @@ export class StripeService {
     const sessionParams: Stripe.Checkout.SessionCreateParams = {
       mode: 'subscription',
       line_items: [{ price: params.priceId, quantity: 1 }],
-      metadata: params.metadata ?? {},
+      metadata: { ...params.metadata, app: STRIPE_APP_TAG },
+      // Copied onto the subscription too, so its later events carry the user and tier.
+      subscription_data: { metadata: { ...params.metadata, app: STRIPE_APP_TAG } },
       success_url: params.successUrl,
       cancel_url: params.cancelUrl,
     };
@@ -160,7 +176,7 @@ export class StripeService {
         application_fee_amount: platformFeeAmount,
         transfer_data: { destination: params.artistStripeId },
       },
-      metadata: params.metadata,
+      metadata: { ...params.metadata, app: STRIPE_APP_TAG },
       success_url: params.successUrl,
       cancel_url: params.cancelUrl,
     });
@@ -171,6 +187,30 @@ export class StripeService {
     const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
     if (!webhookSecret) throw new Error('STRIPE_WEBHOOK_SECRET is not set.');
     return this.getStripe().webhooks.constructEvent(rawBody, signature, webhookSecret);
+  }
+
+  /**
+   * Boot self-check. Logs which Stripe account the key belongs to and whether that account actually has a
+   * webhook pointed at us. SonicStream ran for weeks with no endpoint registered and nothing said so.
+   */
+  static async logStartupCheck(appUrl: string): Promise<void> {
+    if (!process.env.STRIPE_SECRET_KEY) return console.warn('[stripe] STRIPE_SECRET_KEY not set: payments are off.');
+    try {
+      const stripe = this.getStripe();
+      const account = await stripe.accounts.retrieve();
+      const mode = process.env.STRIPE_SECRET_KEY.includes('_live_') ? 'live' : 'test';
+      const { data } = await stripe.webhookEndpoints.list({ limit: 100 });
+      const expected = `${appUrl.replace(/\/+$/, '')}/api/webhooks/stripe`;
+      const ours = data.find(e => e.url === expected && e.status === 'enabled');
+      const missing = ours && !ours.enabled_events.includes('*')
+        ? STRIPE_WEBHOOK_EVENTS.filter(e => !(ours.enabled_events as string[]).includes(e)) : [];
+      console.log(`[stripe] account=${account.id} mode=${mode} webhook=${ours ? ours.id : 'MISSING'}`);
+      if (!ours) console.error(`[stripe] NO WEBHOOK registered for ${expected}: paid checkouts will NOT be fulfilled.`);
+      if (missing.length) console.error(`[stripe] webhook is not subscribed to: ${missing.join(', ')}`);
+      if (!process.env.STRIPE_WEBHOOK_SECRET) console.error('[stripe] STRIPE_WEBHOOK_SECRET not set: every webhook will be rejected.');
+    } catch (err: any) {
+      console.error('[stripe] startup check failed:', err?.message);
+    }
   }
 
   /** Initiate a payout transfer to a connected account. */
@@ -207,7 +247,8 @@ export class StripeService {
     const appUrl = process.env.APP_URL ?? 'http://localhost:3000';
     return this.getStripe().accountLinks.create({
       account: accountId,
-      refresh_url: `${appUrl}/api/billing/connect-refresh`,
+      // Stripe sends the browser here with no auth header, so this must be a page, not our API.
+      refresh_url: `${appUrl}/${returnPath}?connect=refresh`,
       return_url:  `${appUrl}/${returnPath}`,
       type: 'account_onboarding',
     });

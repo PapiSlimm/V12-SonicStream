@@ -12,7 +12,7 @@ export function requireTier(feature: string) {
       return res.status(401).json({ error: 'Authentication required' });
     }
 
-    const tier = user.subscription_tier || 'free';
+    const tier = user.subscriptionTier || 'free';
     const allowedTiers = FEATURES[feature];
     
     if (!allowedTiers) {
@@ -32,7 +32,7 @@ export function requireTier(feature: string) {
 }
 
 export function checkLimits(feature: 'tracks' | 'products' | 'followers' | 'events_per_month' | 'email_sends', user: any, currentUsage: number): boolean {
-  const tier = user.subscription_tier || 'free';
+  const tier = user.subscriptionTier || 'free';
   const limits = getFeatureLimits(tier);
   const limit = (limits as any)[feature];
   

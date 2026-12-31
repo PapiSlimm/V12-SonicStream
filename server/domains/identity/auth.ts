@@ -12,6 +12,10 @@ export interface AuthRequest extends Request {
     roles?: string[];
     permissions?: string[];
     tenantId?: string;
+    name?: string;
+    isPro?: boolean;
+    isVerified?: boolean;
+    subscriptionTier?: string;
   };
 }
 
@@ -114,7 +118,7 @@ export const authenticateToken = async (req: AuthRequest, res: Response, next: N
   if (!token) return res.sendStatus(401);
 
   try {
-    let decodedToken: { uid: string; email: string };
+    let decodedToken: { uid: string; email: string } | undefined;
 
     // Support Google and Spotify OAuth2 token prefix or raw checks
     if (token.startsWith('google:')) {
@@ -127,14 +131,12 @@ export const authenticateToken = async (req: AuthRequest, res: Response, next: N
       // long token to Firebase — which made the platform's own JWT logins
       // impossible and left auth dead when the Firebase project was suspended.
       // Strategy 1: Platform JWT (SONIC AUTH — /api/auth login/register)
-      let jwtOk = false;
       try {
         const payload = JWTService.verifyToken(token);
         decodedToken = { uid: payload.uid, email: payload.email };
-        jwtOk = true;
       } catch { /* not one of ours — fall through */ }
 
-      if (!jwtOk) {
+      if (!decodedToken) {
         // Strategy 2: Firebase Auth (legacy browser sessions)
         try {
           const firebaseUser = await firebaseAuth.verifyIdToken(token);
@@ -150,19 +152,22 @@ export const authenticateToken = async (req: AuthRequest, res: Response, next: N
       }
     }
     
+    if (!decodedToken) throw new Error('No identity could be established from the token');
+    const identity = decodedToken;
+
     // Auto-sync user to local DB if they don't exist. This must NEVER turn a
     // valid token into a 403 - wrap it so a DB hiccup degrades gracefully.
     let user: User | undefined;
     try {
-      user = await get<User>('SELECT * FROM users WHERE id = ?', [decodedToken.uid]);
+      user = await get<User>('SELECT * FROM users WHERE id = ?', [identity.uid]);
       if (!user) {
-        const emailName = (decodedToken.email || '').split('@')[0] || ('User ' + decodedToken.uid.slice(0, 5));
+        const emailName = (identity.email || '').split('@')[0] || ('User ' + identity.uid.slice(0, 5));
         await run(
           `INSERT INTO users (id, email, name, user_type, is_pro, subscription_tier, email_verified)
            VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING`,
-          [decodedToken.uid, decodedToken.email || '', emailName, 'creator', false, 'free', true]
+          [identity.uid, identity.email || '', emailName, 'creator', false, 'free', true]
         );
-        user = await get<User>('SELECT * FROM users WHERE id = ?', [decodedToken.uid]);
+        user = await get<User>('SELECT * FROM users WHERE id = ?', [identity.uid]);
       }
     } catch (syncErr: any) {
       console.error('[auth] local user-sync failed (token still valid, proceeding):', syncErr?.message);
@@ -171,12 +176,17 @@ export const authenticateToken = async (req: AuthRequest, res: Response, next: N
     const { roles, permissions } = getRBACDetails(user?.userType);
 
     req.user = {
-      id: decodedToken.uid,
-      email: decodedToken.email || '',
+      id: identity.uid,
+      email: identity.email || '',
       userType: user?.userType,
       roles,
       permissions,
-      tenantId: user?.tenantId
+      tenantId: user?.tenantId,
+      // Plan and profile, read by the tier gates. Missing here, every paying member was treated as free.
+      name: user?.name,
+      isPro: !!user?.isPro,
+      isVerified: !!(user as any)?.isVerified,
+      subscriptionTier: (user as any)?.subscriptionTier ?? 'free'
     };
     next();
   } catch (error) {
@@ -219,8 +229,17 @@ export const authenticateAdmin = async (req: AuthRequest, res: Response, next: N
   if (!token) return res.sendStatus(401);
 
   try {
-    const decodedToken = await firebaseAuth.verifyIdToken(token);
-    const user = await get<User>('SELECT user_type FROM users WHERE id = ?', [decodedToken.uid]);
+    // Our own signed logins first. This route was Firebase-only, and the app no longer signs anyone in with
+    // Firebase, so no administrator could reach any admin page. Google/Spotify tokens are still never accepted.
+    let decodedToken: { uid: string; email?: string } | undefined;
+    try {
+      const payload = JWTService.verifyToken(token);
+      if (payload?.uid) decodedToken = { uid: payload.uid, email: payload.email };
+    } catch { /* not one of ours */ }
+    decodedToken ??= await firebaseAuth.verifyIdToken(token);
+
+    // The role always comes from the database, never from the token.
+    const user = await get<User>('SELECT user_type, tenant_id FROM users WHERE id = ?', [decodedToken.uid]);
     if (user?.userType !== 'admin') {
       return res.status(403).json({ error: 'Admin access required' });
     }

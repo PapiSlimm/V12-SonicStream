@@ -23,12 +23,12 @@ export class AiOrchestrator {
    */
   static async runAandRAgent(userId: string) {
     const user = await db.get('SELECT * FROM user_financial_features WHERE user_id = ?', [userId]);
-    if (user && user.growth_rate > 0.5) {
+    if (user && user.growthRate > 0.5) {
       console.log(`[AiOrchestrator] A&R Agent: Rising star detected (${userId})! Triggering visibility boost.`);
       // Logic to boost visibility in marketplace
       await db.run(
         'INSERT INTO brain_audit_logs (id, tenant_id, action, actor_id, metadata) VALUES (?, ?, ?, ?, ?)',
-        [`log_${Math.random().toString(36).substr(2, 9)}`, user.tenant_id, 'AI_ARTIST_BOOST', 'AR_AGENT', JSON.stringify({ userId, growth: user.growth_rate })]
+        [`log_${Math.random().toString(36).substr(2, 9)}`, user.tenantId, 'AI_ARTIST_BOOST', 'AR_AGENT', JSON.stringify({ userId, growth: user.growthRate })]
       );
     }
   }
@@ -38,7 +38,7 @@ export class AiOrchestrator {
    */
   static async runMarketingAgent(userId: string) {
     const user = await db.get('SELECT * FROM user_financial_features WHERE user_id = ?', [userId]);
-    if (user && user.revenue_score > 80) {
+    if (user && user.revenueScore > 80) {
       console.log(`[AiOrchestrator] Marketing Agent: High LTV user identified (${userId}). Suggested for Pro-tier promotion.`);
     }
   }

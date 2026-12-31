@@ -6,6 +6,7 @@ vi.mock('../../../db.js', () => ({
     run: vi.fn(),
     get: vi.fn(),
     all: vi.fn(),
+    transaction: vi.fn(),
   },
 }));
 
@@ -15,12 +16,17 @@ import { LedgerTransactionType } from '../../../types.js';
 
 const mockRun = db.run as ReturnType<typeof vi.fn>;
 const mockGet = db.get as ReturnType<typeof vi.fn>;
+const mockTransaction = db.transaction as ReturnType<typeof vi.fn>;
+const txRun = vi.fn();
 
 describe('LedgerService.createBalancedTransaction', () => {
   beforeEach(() => {
     mockRun.mockReset();
     mockGet.mockReset();
     mockRun.mockResolvedValue({});
+    txRun.mockReset().mockResolvedValue({});
+    // Like the real one: the callback gets one connection, and a throw propagates (db.ts rolls back).
+    mockTransaction.mockReset().mockImplementation(async (work: any) => work({ run: txRun }));
     mockGet.mockResolvedValue(undefined); // ensureWallet: wallet doesn't exist yet
   });
 
@@ -41,6 +47,7 @@ describe('LedgerService.createBalancedTransaction', () => {
 
     // Must fail before touching the database at all.
     expect(mockRun).not.toHaveBeenCalled();
+    expect(mockTransaction).not.toHaveBeenCalled();
   });
 
   it('accepts a properly balanced transaction and commits it', async () => {
@@ -56,10 +63,10 @@ describe('LedgerService.createBalancedTransaction', () => {
 
     expect(txId).toMatch(/^tx_/);
 
-    const calls = mockRun.mock.calls.map((c) => c[0]);
-    expect(calls[0]).toBe('BEGIN TRANSACTION');
-    expect(calls[calls.length - 1]).toBe('COMMIT');
-    expect(calls).not.toContain('ROLLBACK');
+    // Header and both entries go through ONE transaction, never through pooled db.run().
+    expect(mockTransaction).toHaveBeenCalledTimes(1);
+    expect(txRun).toHaveBeenCalledTimes(3);
+    expect(mockRun.mock.calls.some((c) => /ledger_/.test(c[0]))).toBe(false);
   });
 
   it('tolerates floating point rounding noise within the 0.001 tolerance', async () => {
@@ -78,8 +85,7 @@ describe('LedgerService.createBalancedTransaction', () => {
   });
 
   it('rolls back and rethrows if a database write fails mid-transaction', async () => {
-    mockRun
-      .mockResolvedValueOnce({}) // BEGIN TRANSACTION
+    txRun
       .mockResolvedValueOnce({}) // INSERT ledger_transactions
       .mockRejectedValueOnce(new Error('db exploded')); // INSERT ledger_entries
 
@@ -95,8 +101,7 @@ describe('LedgerService.createBalancedTransaction', () => {
       })
     ).rejects.toThrow('db exploded');
 
-    const calls = mockRun.mock.calls.map((c) => c[0]);
-    expect(calls[calls.length - 1]).toBe('ROLLBACK');
+    expect(txRun).toHaveBeenCalledTimes(2); // stopped at the failing entry; the rejection is what makes db.ts roll back
   });
 });
 

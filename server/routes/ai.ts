@@ -406,10 +406,10 @@ router.post('/generate-audio-lyria', authenticateToken, aiLimiter, async (req: A
 });
 
 router.get('/templates', authenticateToken, async (req: AuthRequest, res) => {
-  const userTier = req.user?.subscription_tier || 'free';
+  const userTier = req.user?.subscriptionTier || 'free';
   
   // Editable VIDEO AND music templates only for SonicPro users
-  if (userTier !== 'pro' && userTier !== 'admin') {
+  if (!['pro', 'enterprise'].includes(userTier) && req.user?.userType !== 'admin') {
     throw new AppError('Templates are exclusive to SonicPro users.', 403);
   }
 
@@ -418,7 +418,7 @@ router.get('/templates', authenticateToken, async (req: AuthRequest, res) => {
 });
 
 router.post('/seed-ai-data', authenticateToken, async (req: AuthRequest, res) => {
-  if (req.user?.user_type !== 'admin') {
+  if (req.user?.userType !== 'admin') {
     throw new AppError('Admin only', 403);
   }
 

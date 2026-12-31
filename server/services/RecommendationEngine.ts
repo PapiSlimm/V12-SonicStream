@@ -105,19 +105,22 @@ export class RecommendationEngine {
    */
   static async rankRecommendations(userId: string, items: { id: string; type: 'track' | 'artist' | 'event'; genre: string; textProfile: string }[]): Promise<any[]> {
     // 1. Fetch user interest profile
-    const user = await get<{ preferred_genres: string }>('SELECT preferred_genres as preferredGenres FROM users WHERE id = ?', [userId]);
-    const preferredGenres: string[] = user?.preferredGenres ? JSON.parse(user.preferredGenres).map((g: string) => g.toLowerCase()) : [];
+    const user = await get<{ preferredGenres: string | string[] }>('SELECT preferred_genres as "preferredGenres" FROM users WHERE id = ?', [userId]);
+    const preferredGenres: string[] = (
+      // the db layer already parses this column when it holds JSON
+      Array.isArray(user?.preferredGenres) ? user.preferredGenres : []
+    ).map((g: string) => String(g).toLowerCase());
 
     // 2. Fetch user's history of actions (Behavior Data) to compute penalties/incentives
-    const feedbacks = await all<{ item_id: string; action: string }>('SELECT item_id, action FROM recommendation_feedback WHERE user_id = ?', [userId]);
-    const skips = new Set(feedbacks.filter(f => f.action === 'skip').map(f => f.item_id));
-    const likes = new Set(feedbacks.filter(f => f.action === 'like').map(f => f.item_id));
+    const feedbacks = await all<{ itemId: string; action: string }>('SELECT item_id, action FROM recommendation_feedback WHERE user_id = ?', [userId]);
+    const skips = new Set(feedbacks.filter(f => f.action === 'skip').map(f => f.itemId));
+    const likes = new Set(feedbacks.filter(f => f.action === 'like').map(f => f.itemId));
     const plays = feedbacks.filter(f => f.action === 'play');
     
     // Count play occurrences per genre to build a frequency map
     const playGenreCounts: { [key: string]: number } = {};
     for (const p of plays) {
-      const track = await get<{ genre: string }>('SELECT genre FROM tracks WHERE id = ?', [p.item_id]);
+      const track = await get<{ genre: string }>('SELECT genre FROM tracks WHERE id = ?', [p.itemId]);
       if (track?.genre) {
         const genLower = track.genre.toLowerCase();
         playGenreCounts[genLower] = (playGenreCounts[genLower] || 0) + 1;

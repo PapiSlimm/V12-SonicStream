@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('../../../db.js', () => ({
   db: { get: vi.fn() },
+  sqlSince: (interval: string) => `since(${interval})`,
 }));
 
 import { db } from '../../../db.js';

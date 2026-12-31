@@ -28,12 +28,6 @@ router.get('/entries', authenticateToken, async (req: any, res) => {
   res.json(history);
 });
 
-// Manual clearance of pending funds (Simulation tool)
-router.post('/clear-funds', authenticateToken, async (req: any, res) => {
-  await RoyaltyService.clearPendingRoyalties(req.user.id);
-  res.json({ status: 'FUNDS_CLEARED' });
-});
-
 // Admin/Platform Dashboard Stats
 router.get('/dashboard', authenticateToken, async (req: any, res) => {
   if (req.user.userType !== 'admin' && req.user.userType !== 'business') {
@@ -41,15 +35,6 @@ router.get('/dashboard', authenticateToken, async (req: any, res) => {
   }
   const stats = await LedgerService.getRevenueDashboard(req.user.tenantId);
   res.json(stats);
-});
-
-// Simulate monthly distribution (Admin only)
-router.post('/simulate-payouts', authenticateToken, async (req: any, res) => {
-  if (req.user.userType !== 'admin') {
-    throw new AppError('Only admins can simulate payouts', 403);
-  }
-  await RoyaltyService.simulateMonthlyDistribution();
-  res.json({ status: 'SIMULATION_COMPLETE' });
 });
 
 // Configure split ownership and publishing percentages

@@ -1,9 +1,8 @@
 import { Router } from 'express';
-import { all, get, run } from '../db.js';
+import { all, get, run, transaction } from '../db.js';
 import { authenticateAdmin } from '../domains/identity/auth.js';
-import { Track, User, Payout, Booking, LedgerTransactionType } from '../types.js';
+import { Track, User, Payout, Booking } from '../types.js';
 import { notify } from '../domains/social/notification.service.js';
-import { LedgerService } from '../domains/finance/ledger.service.js';
 import { AuditService } from '../services/AuditService.js';
 import { readPolicy } from '../governance/release-gate.js';
 import { addFFmpegJob } from '../jobs.js';
@@ -61,15 +60,15 @@ router.get('/bookings', async (req, res) => {
 router.post('/confirm-booking/:id', async (req, res) => {
   await run("UPDATE bookings SET status = 'confirmed' WHERE id = ?", [req.params.id]);
   
-  const booking = await get<Booking>('SELECT * FROM bookings WHERE id = ?', [req.params.id]);
+  const booking = await get<any>('SELECT * FROM bookings WHERE id = ?', [req.params.id]);
   if (booking) {
     // Notify user
-    await notify(booking.userId, 'booking_confirmed', `Your booking for artist ID ${booking.artist_id} has been confirmed!`);
+    await notify(booking.userId, 'booking_confirmed', `Your booking for artist ID ${booking.artistId} has been confirmed!`);
     
     // Notify artist
-    const artistUser = await get<{userId: string}>('SELECT user_id FROM artists WHERE id = ?', [booking.artist_id]);
+    const artistUser = await get<{userId: string}>('SELECT user_id FROM artists WHERE id = ?', [booking.artistId]);
     if (artistUser) {
-      await notify(artistUser.userId, 'event_confirmed', `Your upcoming event with ${booking.customer_name} has been confirmed.`);
+      await notify(artistUser.userId, 'event_confirmed', `Your upcoming event with ${booking.customerName} has been confirmed.`);
     }
   }
   
@@ -90,25 +89,28 @@ router.post('/process-payout/:id', async (req, res) => {
     return res.status(404).json({ error: 'Payout request not found.' });
   }
 
-  await run('UPDATE payouts SET status = ? WHERE id = ?', [status, req.params.id]);
+  if (action !== 'complete' && action !== 'reject') {
+    return res.status(400).json({ error: "action must be 'complete' or 'reject'" });
+  }
+
+  // Requesting a payout holds the money by taking it off users.balance, so a rejection puts it back there.
+  // Matching on 'pending' means a double click cannot refund twice.
+  const settled = await transaction(async (tx: any) => {
+    const r = await tx.run("UPDATE payouts SET status = ? WHERE id = ? AND status = 'pending'", [status, req.params.id]);
+    if (!r.changes) return false;
+    if (action === 'reject') {
+      await tx.run('UPDATE users SET balance = balance + ? WHERE id = ?', [payout.amount, payout.userId]);
+    }
+    return true;
+  });
+  if (!settled) return res.status(409).json({ error: 'This payout was already processed.' });
 
   if (action === 'reject') {
-    // Reverse the payout ledger double-entry (Credit USER back, Debit PROCESSOR)
-    await LedgerService.createBalancedTransaction({
-      tenantId: payout.tenant_id || 'default',
-      type: LedgerTransactionType.REFUND,
-      description: `Reversal of rejected payout request #${req.params.id}`,
-      entries: [
-        { accountType: 'USER', userId: payout.user_id, amount: payout.amount }, // Credit back
-        { accountType: 'PROCESSOR', amount: -payout.amount } // Debit processor
-      ]
-    });
-    
     await AuditService.log('admin_system', 'payout_reject', 'payout', req.params.id, { amount: payout.amount });
-    await notify(payout.user_id, 'payout_failed', `Your payout request of $${payout.amount} was rejected and funds have been returned to your available balance.`);
+    await notify(payout.userId, 'payout_failed', `Your payout request of $${payout.amount} was rejected and the money is back in your balance.`);
   } else {
     await AuditService.log('admin_system', 'payout_approve', 'payout', req.params.id, { amount: payout.amount });
-    await notify(payout.user_id, 'payout_paid', `Your payout request of $${payout.amount} has been successfully processed and paid!`);
+    await notify(payout.userId, 'payout_paid', `Your payout request of $${payout.amount} has been processed and paid.`);
   }
 
   res.json({ success: true, status });
@@ -193,7 +195,7 @@ router.patch('/delivery-jobs/:id', async (req, res) => {
 
 router.get('/compliance/takedowns', async (req, res) => {
   const takedowns = await all(`
-    SELECT td.*, t.title as trackTitle, u.email as reporterEmail
+    SELECT td.*, t.title as "trackTitle", u.email as "reporterEmail"
     FROM copyright_takedowns td
     JOIN tracks t ON td.track_id = t.id
     JOIN users u ON td.reporter_id = u.id
@@ -227,8 +229,8 @@ router.post('/compliance/:type/:id/:action', async (req, res) => {
     const status = action === 'approve' ? 'accepted' : 'rejected';
     await run('UPDATE copyright_takedowns SET status = ? WHERE id = ?', [status, id]);
     if (action === 'approve') {
-      const td = await get<{ track_id: number }>('SELECT track_id FROM copyright_takedowns WHERE id = ?', [id]);
-      if (td) await run("UPDATE tracks SET status = 'removed', takedown_status = 'removed' WHERE id = ?", [td.track_id]);
+      const td = await get<{ trackId: number }>('SELECT track_id FROM copyright_takedowns WHERE id = ?', [id]);
+      if (td) await run("UPDATE tracks SET status = 'removed', takedown_status = 'removed' WHERE id = ?", [td.trackId]);
     }
   } else if (type === 'metadata') {
     const status = action === 'approve' ? 'approved' : 'rejected';

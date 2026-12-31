@@ -1,13 +1,15 @@
 import { Router } from 'express';
+import { randomUUID } from 'crypto';
 import { all, get, run, sqlNow } from '../../db.js';
 import { authenticateToken, AuthRequest, requirePro } from '../identity/auth.js';
 import { revenueBlocker } from '../../middleware/revenueBlocker.js';
 import { z } from 'zod';
 import { AppError } from '../../middleware/error.js';
-import { Artist, Booking, LedgerTransactionType } from '../../types.js';
+import { Artist, Booking, SonicEvent } from '../../types.js';
 import { notify, notifyAdmins } from '../social/notification.service.js';
 import { AuditService } from '../../services/AuditService.js';
-import { LedgerService } from '../finance/ledger.service.js';
+import { StripeService } from '../finance/stripe.service.js';
+import { config } from '../../config.js';
 import { computeBookingQuote, ArtistPricingInfo } from './booking-pricing.service.js';
 
 const router = Router();
@@ -86,7 +88,10 @@ router.post('/bookings', authenticateToken, requirePro, revenueBlocker, async (r
   }
 
   // 2. Calculate final price (re-verify on server)
-  const totalAmount = req.body.totalAmount || artist.price;
+  // The client may send a higher quoted price (surge, travel) but can never book below the artist's rate.
+  const rate = Number(artist.price) || 0;
+  const totalAmount = Math.max(Number(req.body.totalAmount) || 0, rate);
+  if (totalAmount <= 0) throw new AppError('Artist has no valid pricing configured', 422);
   const depositAmount = Math.round(totalAmount * 0.5 * 100) / 100;
   const commissionAmount = Math.round(totalAmount * 0.1 * 100) / 100;
 
@@ -112,7 +117,7 @@ router.post('/bookings', authenticateToken, requirePro, revenueBlocker, async (r
     await notify(artistUser.userId, 'new_booking', `You have a new booking inquiry from ${customerName}`);
   }
 
-  res.json({ id: result.lastID, totalAmount: artist.price });
+  res.json({ id: result.lastID, totalAmount, depositAmount });
 });
 
 router.get('/my-bookings', authenticateToken, async (req: AuthRequest, res) => {
@@ -243,7 +248,7 @@ router.delete('/events/:id', authenticateToken, async (req: AuthRequest, res) =>
 
 router.post('/:id/confirm', authenticateToken, async (req: AuthRequest, res) => {
   const { id } = req.params;
-  const artist = await get<{ userId: number }>('SELECT user_id FROM artists a JOIN bookings b ON a.id = b.artist_id WHERE b.id = ?', [id]);
+  const artist = await get<{ userId: string }>('SELECT a.user_id FROM artists a JOIN bookings b ON a.id = b.artist_id WHERE b.id = ?', [id]);
   
   if (!artist || artist.userId !== req.user?.id) {
     throw new AppError('Unauthorized', 403);
@@ -255,15 +260,51 @@ router.post('/:id/confirm', authenticateToken, async (req: AuthRequest, res) => 
 
 router.post('/:id/reject', authenticateToken, async (req: AuthRequest, res) => {
   const { id } = req.params;
-  const artist = await get<{ user_id: number }>('SELECT user_id FROM artists a JOIN bookings b ON a.id = b.artist_id WHERE b.id = ?', [id]);
+  const artist = await get<{ userId: string }>('SELECT a.user_id FROM artists a JOIN bookings b ON a.id = b.artist_id WHERE b.id = ?', [id]);
   
-  if (!artist || artist.user_id !== req.user?.id) {
+  if (!artist || artist.userId !== req.user?.id) {
     throw new AppError('Unauthorized', 403);
   }
 
   await run('UPDATE bookings SET status = ? WHERE id = ?', ['rejected', id]);
   res.json({ success: true, status: 'rejected' });
 });
+
+/** Load a booking for someone who is part of it (its customer, its artist, or an admin); 404/403 otherwise. */
+async function loadParticipantBooking(req: AuthRequest, id: string) {
+  const booking = await get<any>(
+    'SELECT b.*, a.user_id AS artist_user_id FROM bookings b LEFT JOIN artists a ON a.id = b.artist_id WHERE b.id = ?', [Number(id) || 0]
+  );
+  if (!booking) throw new AppError('Booking not found', 404);
+  const me = req.user!.id;
+  const isCustomer = booking.userId === me;
+  const isArtist = booking.artistUserId === me;
+  const isAdmin = req.user!.userType === 'admin';
+  if (!isCustomer && !isArtist && !isAdmin) throw new AppError('Unauthorized', 403);
+  return { booking, isCustomer, isArtist, isAdmin };
+}
+
+/** What the customer owes up front: the deposit agreed at booking, never a made-up default. */
+function depositFor(booking: any) {
+  const total = Number(booking.totalAmount) || 0;
+  const deposit = Number(booking.depositAmount) || Math.round(total * 50) / 100;
+  return { total, deposit };
+}
+
+// Contracts used to be written into direct_sales columns that do not exist, so every call failed.
+const ensureContracts = () => run(`
+  CREATE TABLE IF NOT EXISTS booking_contracts (
+    id TEXT PRIMARY KEY,
+    booking_id INTEGER NOT NULL,
+    created_by TEXT NOT NULL,
+    total_amount REAL,
+    terms TEXT,
+    status TEXT DEFAULT 'pending',
+    signed_by TEXT,
+    signed_at TIMESTAMP,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  )
+`);
 
 // Update event workflow state dynamically (pending, approved, scheduled, completed)
 router.put('/:id/status', authenticateToken, async (req: AuthRequest, res) => {
@@ -275,10 +316,9 @@ router.put('/:id/status', authenticateToken, async (req: AuthRequest, res) => {
     throw new AppError('Invalid event workflow status', 400);
   }
 
-  const booking = await get<{ artist_id: number, userId: string }>('SELECT artist_id, user_id as userId FROM bookings WHERE id = ?', [id]);
-  if (!booking) {
-    throw new AppError('Booking not found', 404);
-  }
+  const { booking, isArtist, isAdmin } = await loadParticipantBooking(req, id);
+  // The customer may only cancel. Approving, scheduling and completing belong to the artist.
+  if (!isArtist && !isAdmin && status !== 'cancelled') throw new AppError('Unauthorized', 403);
 
   await run('UPDATE bookings SET status = ? WHERE id = ?', [status, id]);
 
@@ -291,29 +331,17 @@ router.put('/:id/status', authenticateToken, async (req: AuthRequest, res) => {
 // Create contract for a booking
 router.post('/:id/contract', authenticateToken, async (req: AuthRequest, res) => {
   const { id } = req.params;
-  const { terms, refundPolicy, depositAmount, totalAmount } = req.body;
+  const { terms, refundPolicy } = req.body;
+  const { booking, isArtist, isAdmin } = await loadParticipantBooking(req, id);
+  if (!isArtist && !isAdmin) throw new AppError('Only the artist can issue the contract', 403);
 
-  const booking = await get('SELECT id, user_id FROM bookings WHERE id = ?', [id]);
-  if (!booking) {
-    throw new AppError('Booking not found', 404);
-  }
-
-  const contractId = 'cont_' + Math.random().toString(36).substring(2, 11);
-  const insertQuery = `
-    INSERT INTO direct_sales (id, tenant_id, product_id, buyer_id, amount_cents, payment_status, shipping_details)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
-  `;
-  
-  // Storing contract data in direct_sales as a secondary table fallback mapping
-  await run(insertQuery, [
-    contractId,
-    req.user?.tenantId || 'default',
-    `booking_contract_${id}`,
-    req.user?.id || 'unknown',
-    Math.round((totalAmount || 100) * 100),
-    'pending',
-    JSON.stringify({ terms, refundPolicy, depositAmount, bookingId: id })
-  ]);
+  const { total: totalAmount, deposit: depositAmount } = depositFor(booking);
+  const contractId = `cont_${randomUUID()}`;
+  await ensureContracts();
+  await run(
+    'INSERT INTO booking_contracts (id, booking_id, created_by, total_amount, terms) VALUES (?, ?, ?, ?, ?)',
+    [contractId, booking.id, req.user!.id, totalAmount, JSON.stringify({ terms, refundPolicy, depositAmount })]
+  );
 
   res.json({
     success: true,
@@ -330,21 +358,15 @@ router.post('/:id/contract', authenticateToken, async (req: AuthRequest, res) =>
 // Create/Fetch Invoice & Deposit Details
 router.get('/:id/invoice', authenticateToken, async (req: AuthRequest, res) => {
   const { id } = req.params;
-  const booking = await get<any>('SELECT * FROM bookings WHERE id = ?', [id]);
-  
-  if (!booking) {
-    throw new AppError('Booking not found', 404);
-  }
-
-  const basePrice = (booking.price || 1500); 
-  const deposit = Math.round(basePrice * 0.3 * 100) / 100; // 30% Deposit standard
+  const { booking } = await loadParticipantBooking(req, id);
+  const { total: basePrice, deposit } = depositFor(booking);
   const remaining = Math.round((basePrice - deposit) * 100) / 100;
 
   res.json({
-    invoiceId: `inv_${id}_${Math.floor(Math.random() * 9000 + 1000)}`,
+    invoiceId: `inv_${id}`,
     bookingId: id,
-    customerName: booking.customer_name || 'Valued Client',
-    customerEmail: booking.customer_email,
+    customerName: booking.customerName || 'Valued Client',
+    customerEmail: booking.customerEmail,
     dateGenerated: new Date().toISOString().split('T')[0],
     pricing: {
       subtotal: basePrice,
@@ -352,7 +374,7 @@ router.get('/:id/invoice', authenticateToken, async (req: AuthRequest, res) => {
       remainingAmount: remaining,
       currency: 'USD'
     },
-    depositStatus: booking.status === 'confirmed' || booking.status === 'scheduled' ? 'paid' : 'pending',
+    depositStatus: booking.paymentStatus === 'deposit_paid' ? 'paid' : 'pending',
     paymentTerms: 'Deposit required within 72 hours of booking approval'
   });
 });
@@ -466,22 +488,18 @@ router.post('/:id/contract/sign', authenticateToken, async (req: AuthRequest, re
   const { id } = req.params;
   const userId = req.user!.id;
 
-  const contract = await get<any>("SELECT id, amount_cents FROM direct_sales WHERE product_id = ?", [`booking_contract_${id}`]);
+  const { booking, isCustomer } = await loadParticipantBooking(req, id);
+  if (!isCustomer) throw new AppError('Only the customer can sign this contract', 403);
+
+  await ensureContracts();
+  const contract = await get<any>('SELECT id FROM booking_contracts WHERE booking_id = ? ORDER BY created_at DESC LIMIT 1', [booking.id]);
   if (!contract) {
     throw new AppError('Associated contract draft not found for this booking.', 404);
   }
+  await run("UPDATE booking_contracts SET status = 'signed', signed_by = ?, signed_at = CURRENT_TIMESTAMP WHERE id = ?", [userId, contract.id]);
 
-  // Update payment_status to indicate marked signed
-  await run("UPDATE direct_sales SET payment_status = 'signed' WHERE id = ?", [contract.id]);
-
-  const booking = await get<{ user_id: string, artist_id: string }>('SELECT user_id, artist_id FROM bookings WHERE id = ?', [id]);
-  if (booking) {
-    await notify(booking.user_id, 'contract_signed', `The technical contract rider for booking #${id} has been signed successfully!`);
-    const artistUser = await get<{user_id: string}>('SELECT user_id FROM artists WHERE id = ?', [booking.artist_id]);
-    if (artistUser) {
-      await notify(artistUser.user_id, 'contract_signed', `The client has signed the booking contract rider for event #${id}!`);
-    }
-  }
+  await notify(booking.userId, 'contract_signed', `You signed the contract for booking #${id}.`);
+  if (booking.artistUserId) await notify(booking.artistUserId, 'contract_signed', `The client signed the contract for booking #${id}.`);
 
   await AuditService.log(userId, 'contract_create', 'booking', id, { contractId: contract.id, status: 'signed' });
 
@@ -494,50 +512,27 @@ router.post('/:id/contract/sign', authenticateToken, async (req: AuthRequest, re
 });
 
 // Process Booking Deposit Billing
+// This used to mark the deposit paid and credit the artist's withdrawable wallet WITHOUT charging anyone.
+// It now opens a Stripe checkout; the webhook schedules the booking and books the money once it is paid.
 router.post('/:id/deposit/pay', authenticateToken, async (req: AuthRequest, res) => {
   const { id } = req.params;
-  const userId = req.user!.id;
+  const { booking, isCustomer } = await loadParticipantBooking(req, id);
+  if (!isCustomer) throw new AppError('Only the customer can pay this deposit', 403);
+  if (booking.paymentStatus === 'deposit_paid') throw new AppError('This deposit is already paid', 409);
+  if (['cancelled', 'rejected', 'completed'].includes(booking.status)) throw new AppError(`This booking is ${booking.status}`, 409);
 
-  const booking = await get<any>('SELECT * FROM bookings WHERE id = ?', [id]);
-  if (!booking) {
-    throw new AppError('Booking not found.', 404);
-  }
+  const { deposit } = depositFor(booking);
+  if (deposit < 0.5) throw new AppError('This booking has no deposit to pay', 422);
+  if (!config.STRIPE_SECRET_KEY) return res.status(503).json({ error: 'billing_unconfigured' });
 
-  const basePrice = booking.price || 1500;
-  const depositAmount = Math.round(basePrice * 0.3 * 100) / 100; // 30% Deposit
-
-  // Update booking status on successful deposit to scheduled/confirmed
-  await run("UPDATE bookings SET status = 'scheduled' WHERE id = ?", [id]);
-
-  // Track double entry deposit routing in system ledger
-  const artistUser = await get<{user_id: string, tenant_id: string}>('SELECT user_id, tenant_id FROM artists WHERE id = ?', [booking.artist_id]);
-  const artistUserId = artistUser?.user_id || 'system_artist';
-  const tenantId = artistUser?.tenant_id || 'default';
-
-  await LedgerService.createBalancedTransaction({
-    tenantId,
-    type: LedgerTransactionType.PAYMENT,
-    description: `Booking Deposit for Event #${id}`,
-    entries: [
-      { accountType: 'PROCESSOR', amount: -depositAmount }, // Debit processor
-      { accountType: 'USER', userId: artistUserId, amount: depositAmount } // Credit artist earnings wallet
-    ]
+  const session = await StripeService.createCheckoutSession({
+    amount: Math.round(deposit * 100),
+    productName: `Deposit for booking #${id}`,
+    metadata: { userId: req.user!.id, bookingId: String(booking.id), type: 'booking_deposit' },
+    successUrl: `${config.APP_URL}/booking/success?session_id={CHECKOUT_SESSION_ID}`,
+    cancelUrl: `${config.APP_URL}/booking/cancel`,
   });
-
-  await AuditService.log(userId, 'marketplace_order', 'booking', id, { depositAmount, total: basePrice });
-  
-  await notify(booking.user_id, 'booking_confirmed', `Your event deposit of $${depositAmount} has been verified. Your booking is officially scheduled!`);
-  if (artistUser) {
-    await notify(artistUser.user_id, 'event_confirmed', `Great news! Deposit of $${depositAmount} was paid for booking #${id}. The event is now officially scheduled.`);
-  }
-
-  res.json({
-    success: true,
-    bookingId: id,
-    depositAmount,
-    status: 'scheduled',
-    message: 'Deposit payment processed. Event is officially scheduled!'
-  });
+  res.json({ url: session.url, bookingId: id, depositAmount: deposit, status: 'awaiting_payment' });
 });
 
 export default router;

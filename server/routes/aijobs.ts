@@ -267,7 +267,7 @@ router.get('/fee-summary', authenticateToken, async (req: AuthRequest, res) => {
     // For direct sales, we assume they are listed in direct_sales or printorders tables.
     // Let's run a query to sum total sales amounts.
     const sales = await all(`
-      SELECT COALESCE(SUM(ds.amount_cents), 0) as totalSalesCents
+      SELECT COALESCE(SUM(ds.amount_cents), 0) as "totalSalesCents"
       FROM direct_sales ds
       JOIN ai_generated_products agp ON ds.product_id = agp.productId
       WHERE ds.seller_id = ?
@@ -315,8 +315,8 @@ router.post('/:id/retry', authenticateToken, async (req: AuthRequest, res) => {
       return res.status(400).json({ error: 'This AI job has already completed successfully.' });
     }
 
-    const currentRetry = job.retry_count !== undefined ? Number(job.retry_count) : 0;
-    const maxRetry = job.max_retries !== undefined ? Number(job.max_retries) : 3;
+    const currentRetry = job.retryCount !== undefined ? Number(job.retryCount) : 0;
+    const maxRetry = job.maxRetries !== undefined ? Number(job.maxRetries) : 3;
 
     if (currentRetry >= maxRetry) {
       return res.status(400).json({

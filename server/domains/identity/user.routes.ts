@@ -102,7 +102,7 @@ router.get('/search', authenticateToken, async (req: AuthRequest, res) => {
   if (!q || typeof q !== 'string') return res.json([]);
 
   const users = await all<any>(`
-    SELECT id, name, email, avatar_url as avatarUrl
+    SELECT id, name, email, avatar_url as "avatarUrl"
     FROM users 
     WHERE (name LIKE ? OR email LIKE ?) AND id != ?
     LIMIT 10

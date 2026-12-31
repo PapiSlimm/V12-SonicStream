@@ -13,5 +13,10 @@
     "name": "openai",
     "status": "healthy",
     "lastCheck": 1785237958107
+  },
+  "firebase": {
+    "name": "firebase",
+    "status": "healthy",
+    "lastCheck": 1798680436177
   }
 }

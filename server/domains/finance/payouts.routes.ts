@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { authenticateToken, AuthRequest } from '../identity/auth.js';
-import { all, get, run } from '../../db.js';
+import { randomUUID } from 'crypto';
+import { all, get, transaction } from '../../db.js';
 import { AppError } from '../../middleware/error.js';
 import { z } from 'zod';
 
@@ -26,7 +27,7 @@ router.post('/request', authenticateToken, async (req: AuthRequest, res) => {
   const validated = payoutSchema.parse(req.body);
   const { amount } = validated;
 
-  const user = await get<{ balance: number; payoutThreshold: number }>('SELECT balance, payout_threshold as payoutThreshold FROM users WHERE id = ?', [req.user?.id]);
+  const user = await get<{ balance: number; payoutThreshold: number }>('SELECT balance, payout_threshold FROM users WHERE id = ?', [req.user?.id]);
   if (!user) throw new AppError('User not found', 404);
   
   if (user.balance < amount) {
@@ -37,16 +38,15 @@ router.post('/request', authenticateToken, async (req: AuthRequest, res) => {
     throw new AppError(`Minimum payout amount is $${user.payoutThreshold || 10}`, 400);
   }
 
-  // 1. Create payout record
-  const result = await run(
-    'INSERT INTO payouts (user_id, amount, status) VALUES (?, ?, ?)',
-    [req.user?.id, amount, 'pending']
-  );
+  const id = `pay_${randomUUID()}`;
+  await transaction(async (tx: any) => {
+    // The balance test is inside the UPDATE, so two requests at once cannot both spend the same money.
+    const held = await tx.run('UPDATE users SET balance = balance - ? WHERE id = ? AND balance >= ?', [amount, req.user!.id, amount]);
+    if (!held.changes) throw new AppError('Insufficient balance', 400);
+    await tx.run("INSERT INTO payouts (id, user_id, amount, status) VALUES (?, ?, ?, 'pending')", [id, req.user!.id, amount]);
+  });
 
-  // 2. Deduct from balance
-  await run('UPDATE users SET balance = balance - ? WHERE id = ?', [amount, req.user?.id]);
-
-  res.json({ id: result.lastID, status: 'pending', amount });
+  res.json({ id, status: 'pending', amount });
 });
 
 export default router;
