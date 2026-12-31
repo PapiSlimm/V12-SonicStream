@@ -15,14 +15,14 @@ import { all, get, run } from '../db.js';
 import { AppError } from '../middleware/error.js';
 import { config } from '../config.js';
 import { getSignedUrl, getWritablePath, getGCSBucket, uploadToGCS } from '../utils/storage.js';
-import multer from 'multer';
+import { acceptUpload } from '../middleware/upload.js';
 import path from 'path';
 import fs from 'fs';
 
 const router = Router();
 const uid = (req: AuthRequest) => req.user?.id;
 
-const productUpload = multer({ dest: getWritablePath('uploads/products/') });
+const productUpload = acceptUpload('file', 'products', ['image']);
 
 /**
  * Normalize a raw bst_products row into the client Product shape. The table
@@ -410,8 +410,8 @@ router.delete('/products/:id', authenticateToken, async (req: AuthRequest, res) 
 });
 
 /* ── /api/products/image — upload a product image (GCS with local fallback) ── */
-router.post('/products/image', authenticateToken, productUpload.single('file'), async (req: AuthRequest, res) => {
-  if (!req.file) throw new AppError('No file uploaded', 400);
+router.post('/products/image', authenticateToken, productUpload, async (req: AuthRequest, res) => {
+  if (!req.file) throw new AppError((req as any).uploadProblem || 'No file uploaded', 400);
   const fileExt = path.extname(req.file.originalname) || '.jpg';
   const fileName = `${uid(req)}_${Date.now()}${fileExt}`;
   let imageUrl = '';

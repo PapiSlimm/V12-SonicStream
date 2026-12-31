@@ -23,14 +23,11 @@ export const tracksApi = {
   getById: async (id: string) => {
     return apiFetch<Track>(`/api/tracks/${id}`);
   },
-  upload: async (data: Partial<Track> | FormData) => {
-    let body;
-    if (data instanceof FormData) {
-      body = data;
-    } else {
-      body = JSON.stringify({ data: JSON.stringify(data) });
-    }
-    
+  /** The song and its details go together, in one request. */
+  upload: async (file: File, data: Partial<Track>) => {
+    const body = new FormData();
+    body.append('data', JSON.stringify(data));
+    body.append('file', file);
     return apiFetch<{ id: string; isrc: string; message: string }>('/api/tracks', {
       method: 'POST',
       body

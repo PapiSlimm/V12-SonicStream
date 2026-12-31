@@ -2,14 +2,14 @@ import { Router } from 'express';
 import { authenticateToken, AuthRequest } from './auth.js';
 import { run, get, all } from '../../db.js';
 import { AppError } from '../../middleware/error.js';
-import multer from 'multer';
+import { acceptUpload } from '../../middleware/upload.js';
 import path from 'path';
 import fs from 'fs';
 import { User } from '../../types.js';
 import { getWritablePath, getGCSBucket, uploadToGCS } from '../../utils/storage.js';
 
 const router = Router();
-const upload = multer({ dest: getWritablePath('uploads/avatars/') });
+const uploadAvatar = acceptUpload('avatar', 'avatars', ['image']);
 
 router.get('/profile', authenticateToken, async (req: AuthRequest, res) => {
   const user = await get<User>('SELECT id, email, name, user_type, is_pro, subscription_tier, balance, email_verified, avatar_url, bio, social_links, preferred_genres FROM users WHERE id = ?', [req.user?.id]);
@@ -30,8 +30,8 @@ router.put('/profile', authenticateToken, async (req: AuthRequest, res) => {
   res.json(updatedUser);
 });
 
-router.post('/avatar/upload', authenticateToken, upload.single('avatar'), async (req: AuthRequest, res) => {
-  if (!req.file) throw new AppError('No file uploaded', 400);
+router.post('/avatar/upload', authenticateToken, uploadAvatar, async (req: AuthRequest, res) => {
+  if (!req.file) throw new AppError((req as any).uploadProblem || 'No file uploaded', 400);
 
   const fileExt = path.extname(req.file.originalname);
   const fileName = `${req.user?.id}_${Date.now()}${fileExt}`;

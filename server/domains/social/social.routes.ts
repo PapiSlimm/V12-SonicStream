@@ -1,16 +1,16 @@
 import { Router } from 'express';
 import { all, run, get } from '../../db.js';
 import { authenticateToken, AuthRequest } from '../identity/auth.js';
-import multer from 'multer';
-import path from 'path';
+import { acceptUpload } from '../../middleware/upload.js';
 import fs from 'fs';
 import { CacheService } from '../../services/CacheService.js';
 import { FeedService } from './feed.service.js';
 import { snakeToCamel } from '../../utils/naming.js';
-import { getWritablePath, getGCSBucket, uploadToGCS } from '../../utils/storage.js';
+import { AppError } from '../../middleware/error.js';
+import { getGCSBucket, uploadToGCS } from '../../utils/storage.js';
 
 const router = Router();
-const upload = multer({ dest: getWritablePath('uploads/social/') });
+const uploadMedia = acceptUpload('media', 'social', ['image', 'video', 'audio']);
 
 // Middleware: Keep requirePro as a pass-through or basic validation, allowing all authenticated users to post
 const requirePro = async (req: AuthRequest, res: any, next: any) => {
@@ -18,15 +18,16 @@ const requirePro = async (req: AuthRequest, res: any, next: any) => {
 };
 
 // 1. CREATE POST
-router.post('/posts', authenticateToken, requirePro, upload.single('media'), async (req: AuthRequest, res) => {
+router.post('/posts', authenticateToken, requirePro, uploadMedia, async (req: AuthRequest, res) => {
   const { content, type = 'text', price = 0, productLink, trackLink, subscriptionTierRequirement = 'everyone', externalShare, ctaLink, ctaText } = req.body;
   
+  if ((req as any).uploadProblem) throw new AppError((req as any).uploadProblem, 400);
   let mediaUrl = null;
   if (req.file) {
     const bucketName = getGCSBucket();
     if (bucketName) {
       try {
-        const destPath = `social/${req.file.filename}${path.extname(req.file.originalname)}`;
+        const destPath = `social/${req.file.filename}`;
         mediaUrl = await uploadToGCS(req.file.path, destPath);
         // Clean up the local temp file after upload
         fs.unlinkSync(req.file.path);
