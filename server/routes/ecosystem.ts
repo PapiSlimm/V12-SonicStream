@@ -81,14 +81,24 @@ function requireServiceToken(scope: string) {
   };
 }
 
+const OWN_KEY: Record<string, string | undefined> = Object.assign(Object.create(null), {
+  sonicwave: 'V12_SONICWAVE_WEBHOOK_SECRET',
+  'orion-prime': 'V12_ORION_PRIME_WEBHOOK_SECRET',
+  'v12-apex-atlas': 'V12_V12_APEX_ATLAS_WEBHOOK_SECRET',
+  'bst-agent': 'V12_BST_AGENT_WEBHOOK_SECRET',
+  ceos: 'V12_LINK_CEOS_KEY', // V12_CEOS_WEBHOOK_SECRET is already in use for the older CEOS channel
+});
+
 /** Signed webhook receiver. Mounted BEFORE express.json in server.ts — the signature is over raw bytes. */
 export async function ecosystemWebhookHandler(req: Request, res: Response) {
   const raw = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : String(req.body ?? '');
   let event: any = {};
   try { event = JSON.parse(raw); } catch { /* non-JSON allowed */ }
-  // SonicWave has a key of its own, so its messages prove they are from SonicWave and nobody else. The claimed source
-  // only picks which key to test; nothing is believed until the signature below checks out.
-  const secret = event?.source === 'sonicwave' ? process.env.V12_SONICWAVE_WEBHOOK_SECRET : resolvePeer(SELF_ID).webhookSecret;
+  // These apps each have a key of their own, so a message naming one of them can only have come from it. The claimed
+  // source only picks which key to test; nothing is believed until the signature below checks out.
+  const ownKey = OWN_KEY[String(event?.source)];
+  // Until its own key is set, CEOS keeps working on the shared one it has always used.
+  const secret = ownKey && (event.source !== 'ceos' || process.env[ownKey]) ? process.env[ownKey] : resolvePeer(SELF_ID).webhookSecret;
   if (!secret) return res.status(503).json({ error: 'webhook_unconfigured' });
   const header = req.headers[SIGNATURE_HEADER];
   if (typeof header !== 'string') return res.status(401).json({ error: 'missing_signature' });
