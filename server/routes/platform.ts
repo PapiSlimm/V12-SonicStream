@@ -16,6 +16,9 @@ import { AppError } from '../middleware/error.js';
 import { config } from '../config.js';
 import { getSignedUrl, getWritablePath, getGCSBucket, uploadToGCS } from '../utils/storage.js';
 import { acceptUpload } from '../middleware/upload.js';
+import { notifyAdmins } from '../domains/social/notification.service.js';
+import { JWTService } from '../domains/identity/jwt.service.js';
+import { PRICING_COMMISSION } from '../domains/finance/planCommission.js';
 import path from 'path';
 import fs from 'fs';
 
@@ -23,6 +26,30 @@ const router = Router();
 const uid = (req: AuthRequest) => req.user?.id;
 
 const productUpload = acceptUpload('file', 'products', ['image']);
+const productFileUpload = acceptUpload('file', 'product-files', ['audio', 'video', 'image', 'archive']);
+
+const isDigital = (p: any) => /^digital/i.test(String(p?.kind || ''));
+const hasTracks = (p: any) => { try { return JSON.parse(p?.trackIds || '[]').length > 0; } catch { return false; } };
+/** A digital product with nothing attached would take a buyer's money and deliver nothing. */
+const missingFile = (p: any) => isDigital(p) && !p.fileUrl && !hasTracks(p);
+
+/** Who is looking, when they are signed in; nobody is turned away. */
+const viewerId = (req: any): string | undefined => {
+  try { return JWTService.verifyToken(String(req.headers.authorization || '').split(' ')[1])?.uid; } catch { return undefined; }
+};
+
+/** Real seller names and real reviews. */
+async function shapeProducts(rows: any[]): Promise<any[]> {
+  if (!rows.length) return [];
+  const reviews = await all<any>('SELECT product_id, COUNT(*) AS n, AVG(rating) AS average FROM product_reviews GROUP BY product_id').catch(() => []);
+  const byProduct = new Map(reviews.map((r: any) => [r.productId, r]));
+  return rows.map((row) => {
+    const { fileUrl, fileName, ...rest } = shapeProductRow(row); // the file itself is for buyers only
+    const r = byProduct.get(row.id);
+    return { ...rest, needsFile: missingFile(row), reviewCount: Number(r?.n) || 0, averageRating: Math.round((Number(r?.average) || 0) * 10) / 10 };
+  });
+}
+const PRODUCT = 'SELECT p.*, u.name AS seller_name FROM bst_products p LEFT JOIN users u ON u.id = p.user_id';
 
 /**
  * Normalize a raw bst_products row into the client Product shape. The table
@@ -81,6 +108,8 @@ router.post('/support/tickets', authenticateToken, async (req: AuthRequest, res)
     'INSERT INTO support_tickets (user_id, subject, message, category, priority, status) VALUES (?, ?, ?, ?, ?, ?)',
     [uid(req), String(subject).slice(0, 200), String(message).slice(0, 5000), category || 'general', priority || 'normal', 'open']
   );
+  // A question nobody is told about is a question nobody answers.
+  await notifyAdmins('support_ticket', `Support: ${String(subject).slice(0, 120)}`).catch((e: any) => console.error('[support] admins were not told:', e?.message));
   res.json({ success: true });
 });
 
@@ -210,25 +239,33 @@ router.post('/sales/checkout', authenticateToken, async (req: AuthRequest, res) 
     digital: clamp(process.env.COMMISSION_DIGITAL, 0.15),
     service: clamp(process.env.COMMISSION_SERVICE, 0.10),
   };
-  const rateFor = (kind: string | null | undefined) =>
-    TIER_RATES[String(kind || '').toLowerCase()] ?? COMMISSION_RATE;
+  // Listings say 'digital_download' and 'physical_good'; both used to miss their own rate.
+  const rateFor = async (kind: string | null | undefined, sellerId: string | null) => {
+    const byType = TIER_RATES[String(kind || '').toLowerCase().split('_')[0]] ?? COMMISSION_RATE;
+    const seller = sellerId ? await get<any>('SELECT subscription_tier FROM users WHERE id = ?', [sellerId]) : null;
+    // The pricing page promises each plan its own commission, so nobody is charged more than that.
+    return Math.min(byType, PRICING_COMMISSION[String(seller?.subscriptionTier || 'free')] ?? byType);
+  };
 
   const line_items: Stripe.Checkout.SessionCreateParams.LineItem[] = [];
   const resolved: { productId: string; sellerId: string | null; trackId: number | null; qty: number; unitCents: number; rate: number }[] = [];
   for (const it of items.slice(0, 20)) {
     const bst = await get<any>('SELECT * FROM bst_products WHERE id = ?', [it.productId]);
-    const trk = bst ? null : await get<any>('SELECT id, artist_id, title as name, price FROM tracks WHERE id = ?', [it.productId]);
+    if (bst && (bst.status !== 'published' || missingFile(bst))) throw new AppError(`"${bst.name}" is not ready to be sold yet.`, 409);
+    const trk = bst ? null : await get<any>('SELECT id, artist_id, user_id, owner_user_id, title as name, price FROM tracks WHERE id = ?', [it.productId]);
     const p = bst || trk;
     if (!p) continue;
     const qty = Math.max(1, Number(it.quantity) || 1);
-    const unitCents = Math.round(Number(p.price || 0) * 100) || 100;
+    const unitCents = Math.round(Number(p.price || 0) * 100);
+    if (!(unitCents >= 50)) throw new AppError(`"${p.name}" does not have a price it can be sold at.`, 409);
+    const sellerId = (bst ? (bst.userId || bst.createdBy || null) : (trk?.userId || trk?.ownerUserId || trk?.artistId || null)) as string | null; // the uploader is who gets paid
     resolved.push({
       productId: String(it.productId),
-      sellerId: (bst ? (bst.userId || bst.createdBy || null) : (trk?.artistId ?? null)) as string | null,
+      sellerId,
       trackId: trk ? Number(trk.id) : null,
       qty,
       unitCents,
-      rate: rateFor(bst ? bst.kind : 'digital'), // a track is a digital good
+      rate: await rateFor(bst ? bst.kind : 'digital', sellerId), // a track is a digital good
     });
     line_items.push({
       quantity: qty,
@@ -244,7 +281,7 @@ router.post('/sales/checkout', authenticateToken, async (req: AuthRequest, res) 
     mode: 'payment',
     line_items,
     success_url: `${config.APP_URL}/store/success?session_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${config.APP_URL}/store`,
+    cancel_url: `${config.APP_URL}/marketplace`,
     metadata: { userId: String(uid(req) || ''), orderType: 'store_order', app: STRIPE_APP_TAG },
   });
 
@@ -303,7 +340,7 @@ router.get('/products/:id/download', authenticateToken, async (req: AuthRequest,
     if (pubBase && fileUrl.startsWith(pubBase + '/')) {
       const key = fileUrl.slice(pubBase.length + 1);
       try {
-        const signed = await getSignedUrl(key, 3600);
+        const signed = await getSignedUrl(key, 3600, `${trk.title || 'track'}${path.extname(key)}`);
         links.push({ trackId: trk.id, title: trk.title, url: signed, expiresInSeconds: 3600 });
         continue;
       } catch (e: any) {
@@ -311,6 +348,11 @@ router.get('/products/:id/download', authenticateToken, async (req: AuthRequest,
       }
     }
     links.push({ trackId: trk.id, title: trk.title, url: fileUrl, expiresInSeconds: null });
+  }
+
+  if (product.fileUrl) {
+    const key = pubBase && product.fileUrl.startsWith(pubBase + '/') ? product.fileUrl.slice(pubBase.length + 1) : '';
+    links.push({ trackId: null, title: product.fileName || product.name, url: key ? await getSignedUrl(key, 3600, product.fileName || product.name) : product.fileUrl, expiresInSeconds: key ? 3600 : null });
   }
 
   if (!links.length) throw new AppError('This product has no downloadable files attached', 404);
@@ -367,19 +409,20 @@ router.post('/verification/requests/:id/status', authenticateAdmin, async (req: 
  * (2026-10-08: the client store previously read/wrote a Firestore `products`
  * collection on the suspended GCP project. Manually-created products now live
  * on the same shelf the BST agents stock, created_by='creator'.) */
-router.get('/products', async (_req, res) => {
-  const rows = await all("SELECT * FROM bst_products WHERE status = 'published' ORDER BY created_at DESC LIMIT 200").catch(() => []);
-  res.json((rows || []).map(shapeProductRow));
+router.get('/products', async (req, res) => {
+  const me = viewerId(req);
+  const rows = await all<any>(`${PRODUCT} WHERE p.status = 'published' ORDER BY p.created_at DESC LIMIT 200`);
+  // Unfinished listings are shown to the person who can finish them, and to nobody else.
+  res.json(await shapeProducts(rows.filter((p) => !missingFile(p) || (me && p.userId === me))));
 });
 router.get('/products/artist/:artistId', async (req, res) => {
-  const rows = await all("SELECT * FROM bst_products WHERE user_id = ? AND status = 'published' ORDER BY created_at DESC",
-    [req.params.artistId]).catch(() => []);
-  res.json((rows || []).map(shapeProductRow));
+  const rows = await all<any>(`${PRODUCT} WHERE p.user_id = ? AND p.status = 'published' ORDER BY p.created_at DESC`, [req.params.artistId]);
+  res.json(await shapeProducts(rows.filter((p) => !missingFile(p) || p.userId === viewerId(req))));
 });
 router.get('/products/:id', async (req, res) => {
-  const p = await get('SELECT * FROM bst_products WHERE id = ?', [req.params.id]);
+  const p = await get<any>(`${PRODUCT} WHERE p.id = ?`, [req.params.id]);
   if (!p) throw new AppError('Product not found', 404);
-  res.json(shapeProductRow(p));
+  res.json((await shapeProducts([p]))[0]);
 });
 router.post('/products', authenticateToken, async (req: AuthRequest, res) => {
   const { name, title, description, price, kind, type, trackIds, imageUrl } = req.body || {};
@@ -407,6 +450,21 @@ router.delete('/products/:id', authenticateToken, async (req: AuthRequest, res) 
   if (!p) throw new AppError('Product not found', 404);
   await run('DELETE FROM bst_products WHERE id = ?', [req.params.id]);
   res.json({ success: true });
+});
+
+/* ── /api/products/:id/file — what the buyer receives ─────────────────── */
+router.post('/products/:id/file', authenticateToken, productFileUpload, async (req: AuthRequest, res) => {
+  if (!req.file) throw new AppError((req as any).uploadProblem || 'No file uploaded', 400);
+  const local = req.file.path;
+  try {
+    const p = await get<any>('SELECT id FROM bst_products WHERE id = ? AND user_id = ?', [req.params.id, uid(req)]);
+    if (!p) throw new AppError('Product not found', 404);
+    // Kept only in durable storage: this server's own disk is wiped on every deploy, and buyers come back later.
+    if (!getGCSBucket()) throw new AppError('File storage is not set up yet', 503);
+    const url = await uploadToGCS(local, `product-files/${uid(req)}/${path.basename(local)}`);
+    await run('UPDATE bst_products SET file_url = ?, file_name = ? WHERE id = ?', [url, req.file.originalname.slice(0, 200), p.id]);
+    res.json({ success: true, fileName: req.file.originalname });
+  } finally { fs.unlink(local, () => {}); }
 });
 
 /* ── /api/products/image — upload a product image (GCS with local fallback) ── */
@@ -440,8 +498,9 @@ router.post('/products/image', authenticateToken, productUpload, async (req: Aut
 router.get('/sales/mine', authenticateToken, async (req: AuthRequest, res) => {
   const role = req.query.role === 'buyer' ? 'buyer_id' : 'seller_id';
   const rows = await all(
-    `SELECT s.*, p.name as product_name FROM bst_sales s
+    `SELECT s.*, p.name as product_name, p.kind as product_kind, t.title as track_title FROM bst_sales s
      LEFT JOIN bst_products p ON p.id = s.product_id
+     LEFT JOIN tracks t ON t.id = s.track_id
      WHERE s.${role} = ? ORDER BY s.created_at DESC`, [uid(req)]).catch(() => []);
   res.json(rows || []);
 });

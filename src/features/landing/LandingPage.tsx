@@ -205,6 +205,14 @@ export const LandingPage = memo(() => {
         ))}
       </section>
 
+      <section id="about" className="py-20 px-6 max-w-4xl mx-auto">
+        <h2 className="text-3xl md:text-5xl font-black text-white tracking-tight">Built by someone who lived it</h2>
+        <p className="mt-6 text-lg text-zinc-400">
+          SonicStream was created by Papi, who has worked in entertainment since 1996. He studied radio, television, film and
+          media production at several colleges, and has owned record labels. It is part of V12 Multimedia.
+        </p>
+      </section>
+
       <section className="py-24 px-6 text-center space-y-6">
         <h3 className="text-3xl md:text-5xl font-black text-white tracking-tight">Be one of the first creators here</h3>
         <p className="text-zinc-400 max-w-xl mx-auto">SonicStream is opening its doors. Join now and help shape what comes next.</p>

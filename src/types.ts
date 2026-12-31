@@ -57,6 +57,10 @@ export interface Product {
   tenantId?: string;
   sellerId: string;
   sellerName?: string;
+  /** A digital product whose file has not been added yet; only its seller sees it. */
+  needsFile?: boolean;
+  reviewCount?: number;
+  averageRating?: number;
   name: string;
   description: string;
   price: number;

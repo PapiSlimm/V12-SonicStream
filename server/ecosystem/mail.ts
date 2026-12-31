@@ -1,6 +1,9 @@
 /**
- * V12 Multimedia has no mail account of its own, so SonicStream sends its sign-up and password emails.
- *   V12_MAIL_KEY   shared by the two apps and used for nothing else
+ * V12 Multimedia, SonicWave and SonicVisual have no mail account of their own, so SonicStream sends their sign-up and
+ * password emails. Each has its own key, used for nothing else, and can only send links to its own addresses.
+ *   V12_MAIL_KEY              V12 Multimedia
+ *   V12_MAIL_SONICWAVE_KEY    SonicWave
+ *   V12_MAIL_SONICVISUAL_KEY  SonicVisual
  * Nothing about a message is stored or logged: the links inside can open an account.
  */
 import type { Request, Response } from 'express';
@@ -15,10 +18,20 @@ const message = z.object({
   text: z.string().max(100_000).optional(),
 });
 const LINK = /(?:href\s*=\s*["']?|\b)(https?:\/\/[^\s"'<>]+)/gi;
-const ours = (url: string) => { try { const h = new URL(url).hostname; return h === 'v12-multimedia-ckbx.onrender.com' || /(^|\.)v12multimedia\.com$/.test(h); } catch { return false; } };
+interface Sender { name: string; env: string; hosts: RegExp }
+const SENDERS: Record<string, Sender> = {
+  hub: { name: 'V12 Multimedia', env: 'V12_MAIL_KEY', hosts: /^(v12-multimedia-ckbx\.onrender\.com|(.+\.)?v12multimedia\.com)$/ },
+  sonicwave: { name: 'SonicWave', env: 'V12_MAIL_SONICWAVE_KEY', hosts: /^(sonicwave-wg5l\.onrender\.com|(.+\.)?v12sonicwave\.com)$/ },
+  sonicvisual: { name: 'SonicVisual', env: 'V12_MAIL_SONICVISUAL_KEY', hosts: /^(v12-sonicvisual\.onrender\.com|(.+\.)?v12sonicvisual\.com)$/ },
+};
+const isOwn = (url: string, hosts: RegExp) => { try { return hosts.test(new URL(url).hostname); } catch { return false; } };
 
 export async function mailHandler(req: Request, res: Response) {
-  const key = process.env.V12_MAIL_KEY;
+  // The claimed name only picks which key to test; nothing is believed until the signature checks out.
+  const claimed = String(req.headers['x-v12-service'] ?? 'hub');
+  const sender = Object.hasOwn(SENDERS, claimed) ? SENDERS[claimed] : null;
+  if (!sender) return res.status(403).json({ error: 'bad_signature' });
+  const key = process.env[sender.env];
   if (!key || key.length < 32) return res.status(503).json({ error: 'mail_not_configured' });
   const raw = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : '';
   try { verifyWebhook(key, raw, String(req.headers[SIGNATURE_HEADER] ?? '')); } catch { return res.status(403).json({ error: 'bad_signature' }); }
@@ -26,8 +39,8 @@ export async function mailHandler(req: Request, res: Response) {
   const mail = message.safeParse(body);
   if (!mail.success) return res.status(400).json({ error: 'bad_message' });
   const { to, subject, html, text } = mail.data;
-  // Even with the key, this can only ever carry links to V12 Multimedia.
-  if ([...`${html} ${text ?? ''}`.matchAll(LINK)].some((m) => !ours(m[1]))) return res.status(400).json({ error: 'foreign_link' });
-  const sent = await sendEmail(to, subject, html, text, 'V12 Multimedia');
+  // Even with the key, this can only ever carry links to that app.
+  if ([...`${html} ${text ?? ''}`.matchAll(LINK)].some((m) => !isOwn(m[1], sender.hosts))) return res.status(400).json({ error: 'foreign_link' });
+  const sent = await sendEmail(to, subject, html, text, sender.name);
   return res.status(sent.success ? 200 : 502).json({ delivered: sent.success });
 }

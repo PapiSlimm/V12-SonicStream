@@ -2,6 +2,7 @@ import { NO_ARTWORK } from '../../../shared/placeholder';
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ShoppingCart, X, ArrowRight, ShieldCheck } from 'lucide-react';
+import { sellerOf } from './ProductParts';
 import { useCart } from '../../../context/CartContext';
 
 interface CartDrawerProps {
@@ -64,7 +65,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({ isOpen, onClose, onCheck
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="font-bold text-white truncate">{item.name}</div>
-                      <div className="text-xs text-zinc-500 mb-2">{item.brandName || 'V12 Artist'}</div>
+                      <div className="text-xs text-zinc-500 mb-2">{sellerOf(item)}</div>
                       <div className="flex items-center gap-3">
                         <button 
                           onClick={() => updateQuantity(item.id, item.quantity - 1)}

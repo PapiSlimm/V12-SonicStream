@@ -6,11 +6,12 @@ const { buildSignedWebhook } = await import('./webhooks.js');
 
 const KEY = 'k'.repeat(40);
 const good = { to: 'a@example.com', subject: 'Verify', html: '<a href="https://v12multimedia.com/verify-email?token=x">Go</a>' };
-async function call(payload: unknown, key = KEY) {
+async function call(payload: unknown, key = KEY, service?: string) {
   const { headers, body } = buildSignedWebhook(key, payload);
   const h = Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v]));
   let status = 200, json: any;
   const res: any = { status: (s: number) => { status = s; return res; }, json: (j: any) => { json = j; return res; } };
+  if (service) h['x-v12-service'] = service;
   await mailHandler({ headers: h, body: Buffer.from(body) } as any, res);
   return { status, json };
 }
@@ -29,5 +30,16 @@ describe('mail for V12 Multimedia', () => {
     delete process.env.V12_MAIL_KEY;
     expect((await call(good)).status).toBe(503);
     expect(sendEmail).not.toHaveBeenCalled();
+  });
+  it('each app sends under its own name, with its own key, to its own addresses only', async () => {
+    process.env.V12_MAIL_SONICWAVE_KEY = 'w'.repeat(40);
+    try {
+      const mail = { ...good, html: '<a href="https://sonicwave-wg5l.onrender.com/api/auth/confirm-email?token=x">Go</a>' };
+      expect((await call(mail, 'w'.repeat(40), 'sonicwave')).status).toBe(200);
+      expect(sendEmail).toHaveBeenCalledWith(mail.to, mail.subject, mail.html, undefined, 'SonicWave');
+      expect((await call(mail, KEY, 'sonicwave')).status).toBe(403);
+      expect((await call(good, 'w'.repeat(40), 'sonicwave')).status).toBe(400);
+      expect((await call(good, KEY, 'toString')).status).toBe(403);
+    } finally { delete process.env.V12_MAIL_SONICWAVE_KEY; }
   });
 });

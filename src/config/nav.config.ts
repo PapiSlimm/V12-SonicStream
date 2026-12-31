@@ -5,7 +5,6 @@ import {
   Radio, 
   Settings,
   Calendar,
-  Bell,
   Sparkles,
   Globe,
   ShoppingCart,
@@ -19,7 +18,10 @@ import {
   Users,
   Video,
   LayoutGrid,
-  CreditCard
+  CreditCard,
+  Download,
+  Megaphone,
+  LifeBuoy
 } from 'lucide-react';
 
 export interface NavItem {
@@ -41,6 +43,7 @@ export const MAIN_NAV_ITEMS: NavItem[] = [
 export const SECONDARY_NAV_ITEMS: NavItem[] = [
   { id: 'library', label: 'My Music', icon: Library, path: '/library' },
   { id: 'playlists', label: 'Playlists', icon: Music, path: '/playlists' },
+  { id: 'purchases', label: 'My Purchases', icon: Download, path: '/purchases' },
   { id: 'radio', label: 'Radio Hub', icon: Radio, path: '/radio' },
 ];
 
@@ -48,6 +51,7 @@ export const FEATURE_NAV_ITEMS: NavItem[] = [
   { id: 'live-stream', label: 'Live Broadcast', icon: Video, path: '/live-stream' },
   { id: 'site-builder', label: 'Site Builder', icon: Layout, path: '/site-studio', feature: 'SITE_BUILDER' },
   { id: 'ai-studio', label: 'AI Studio', icon: Sparkles, path: '/ai', feature: 'AI_STUDIO' },
+  { id: 'campaign', label: 'Make a campaign', icon: Megaphone, path: '/campaign' },
   { id: 'growth-tools', label: 'Growth Tools', icon: TrendingUp, path: '/growth', feature: 'AI_STUDIO' },
   { id: 'bookings', label: 'Bookings', icon: Calendar, path: '/bookings', feature: 'BOOKINGS' },
   { id: 'affiliate', label: 'Affiliates', icon: Users, path: '/affiliate', feature: 'AFFILIATE' },
@@ -66,5 +70,5 @@ export const FOOTER_NAV_ITEMS: NavItem[] = [
   { id: 'settings', label: 'Settings', icon: Settings, path: '/settings' },
   { id: 'policy', label: 'Compliance & Policies', icon: Shield, path: '/policy' },
   { id: 'manual', label: 'User Manual', icon: Book, path: '/manual' },
-  { id: 'help', label: 'Help & FAQ', icon: Bell, path: '/help' },
+  { id: 'help', label: 'Help & contact', icon: LifeBuoy, path: '/manual#contact' },
 ];

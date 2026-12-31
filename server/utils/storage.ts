@@ -124,13 +124,17 @@ export async function uploadToGCS(localFilePath: string, destinationPath: string
 export async function getSignedUrl(
   objectPath: string,
   expiresInSeconds = 3600,
+  saveAs?: string,
 ): Promise<string> {
   const r2 = r2Config();
   if (!r2) throw new Error('No remote storage configured (set R2_*)');
 
   return s3GetSignedUrl(
     getR2Client(),
-    new GetObjectCommand({ Bucket: r2.bucket, Key: objectPath }),
+    new GetObjectCommand({
+      Bucket: r2.bucket, Key: objectPath,
+      ...(saveAs ? { ResponseContentDisposition: `attachment; filename="${saveAs.replace(/[^\w .()-]/g, '_')}"` } : {}),
+    }),
     { expiresIn: expiresInSeconds },
   );
 }

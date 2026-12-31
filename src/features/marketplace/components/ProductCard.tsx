@@ -1,9 +1,10 @@
 import { NO_ARTWORK } from '../../../shared/placeholder';
 import React from 'react';
 import { motion } from 'framer-motion';
-import { ShoppingCart, Star, Share2, CheckCircle, Eye, Heart } from 'lucide-react';
+import { ShoppingCart, Share2, CheckCircle, Eye, Heart } from 'lucide-react';
 import { Product } from '../../../types';
 import { cn } from '../../../utils/cn';
+import { AddFile, Stars, sellerOf } from './ProductParts';
 
 interface ProductCardProps {
   product: Product;
@@ -13,6 +14,7 @@ interface ProductCardProps {
   onToggleWishlist: (id: string) => void;
   getProductIcon: (type: string) => React.ReactNode;
   onShare: (product: Product) => void;
+  onFileAdded: () => void;
 }
 
 export const ProductCard: React.FC<ProductCardProps> = ({ 
@@ -22,7 +24,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   isWishlisted,
   onToggleWishlist,
   getProductIcon,
-  onShare
+  onShare,
+  onFileAdded
 }) => {
   const inventoryCount = Number(product.stock);
   const isLowStock = product.type === 'physical_good' && product.stock != null && inventoryCount > 0 && inventoryCount <= 3;
@@ -63,7 +66,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           )}
         </div>
 
-        <div className="absolute top-4 right-4 flex flex-col gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+        <div className="absolute top-4 right-4 flex flex-col gap-2 md:opacity-0 md:group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
           <button 
             onClick={() => onToggleWishlist(product.id)}
             className={cn(
@@ -81,12 +84,13 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           </button>
         </div>
 
-        <button 
+        {!product.needsFile && <button 
           onClick={() => onAddToCart(product)}
-          className="absolute bottom-4 right-4 w-12 h-12 bg-zinc-700 text-white rounded-full flex items-center justify-center shadow-xl translate-y-4 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 transition-all"
+          aria-label={`Add ${product.name} to cart`}
+          className="absolute bottom-4 right-4 w-12 h-12 bg-zinc-700 text-white rounded-full flex items-center justify-center shadow-xl md:translate-y-4 md:opacity-0 md:group-hover:translate-y-0 md:group-hover:opacity-100 focus:opacity-100 transition-all"
         >
           <ShoppingCart size={20} />
-        </button>
+        </button>}
       </div>
       
       <div className="p-6 space-y-4">
@@ -99,10 +103,10 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                 className="text-sm text-zinc-400 font-medium hover:text-emerald-400 hover:underline transition-all block truncate"
                 onClick={(e) => e.stopPropagation()}
               >
-                by {product.brandName || product.sellerName || 'V12 Artist'}
+                by {sellerOf(product)}
               </a>
             ) : (
-              <p className="text-sm text-zinc-500 font-medium truncate">by {product.brandName || product.sellerName || 'V12 Artist'}</p>
+              <p className="text-sm text-zinc-500 font-medium truncate">by {sellerOf(product)}</p>
             )}
           </div>
           <div className="text-lg font-black text-emerald-400">${(product.price ?? 0).toFixed(2)}</div>
@@ -112,11 +116,10 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           {(product.description || '').toLowerCase().includes('http') ? 'Description unavailable' : (product.description || 'No description provided')}
         </p>
         
+        {product.needsFile && <AddFile productId={product.id} onAdded={onFileAdded} />}
+
         <div className="flex items-center justify-between pt-2">
-          <div className="flex items-center gap-1">
-            {[1, 2, 3, 4, 5].map(i => <Star key={i} size={10} className="text-emerald-500" fill="currentColor" />)}
-            <span className="text-[10px] text-zinc-600 font-bold ml-1">(42)</span>
-          </div>
+          <Stars count={product.reviewCount} average={product.averageRating} size={10} />
           <button 
             onClick={() => onShare(product)}
             className="text-[10px] font-black uppercase tracking-widest text-zinc-400 hover:text-white transition-colors flex items-center gap-1 cursor-pointer"

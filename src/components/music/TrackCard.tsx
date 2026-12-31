@@ -36,7 +36,7 @@ export const TrackCard: React.FC<TrackCardProps> = ({ track, onPlay, onBuy, inde
             Verified Creator
           </div>
         )}
-        {track.editorialFeatured && (
+        {!!track.editorialFeatured && (
           <div className="px-3 py-1 bg-blue-500 text-white rounded-lg text-[10px] font-black uppercase tracking-widest flex items-center gap-1.5 shadow-xl shadow-blue-500/20">
             <Zap size={12} fill="currentColor" />
             Curated Node
@@ -52,14 +52,15 @@ export const TrackCard: React.FC<TrackCardProps> = ({ track, onPlay, onBuy, inde
         </div>
         
         <div className="flex gap-2">
-          <button 
-            onClick={() => onBuy?.(track)}
-            className="flex-1 py-3 bg-white hover:bg-zinc-700 text-white rounded-xl text-[10px] font-black uppercase tracking-widest transition-colors"
+          {onBuy && Number(track.price) >= 0.5 && <button 
+            onClick={() => onBuy(track)}
+            className="flex-1 py-3 bg-white hover:bg-zinc-200 text-black rounded-xl text-xs font-black transition-colors"
           >
-            Buy ${track.price}
-          </button>
+            Buy ${Number(track.price).toFixed(2)}
+          </button>}
           <button 
             onClick={() => onPlay?.(track)}
+            aria-label={`Play ${track.title}`}
             className="w-12 h-12 bg-white/10 backdrop-blur-md rounded-xl flex items-center justify-center text-white hover:bg-zinc-700 hover:text-white transition-all"
           >
             <Play size={16} fill="currentColor" />
