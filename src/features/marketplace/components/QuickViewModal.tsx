@@ -1,3 +1,4 @@
+import { NO_ARTWORK } from '../../../shared/placeholder';
 import React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, ShoppingCart, Star, Share2, CheckCircle } from 'lucide-react';
@@ -44,7 +45,7 @@ export const QuickViewModal: React.FC<QuickViewModalProps> = ({
           <div className="flex flex-col md:flex-row h-full">
             <div className="w-full md:w-1/2 aspect-square md:aspect-auto bg-zinc-900">
               <img 
-                src={product.imageUrl || 'https://picsum.photos/seed/placeholder/800/800'} 
+                src={product.imageUrl || NO_ARTWORK} 
                 alt={product.name} 
                 className="w-full h-full object-cover"
                 referrerPolicy="no-referrer"

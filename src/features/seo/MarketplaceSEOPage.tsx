@@ -76,8 +76,8 @@ export const MarketplaceSEOPage = () => {
 
   const shareUrl = typeof window !== 'undefined'
     ? window.location.href
-    : `https://sonicstream.com/marketplace/${item.id}`;
-  const imageUrl = item.imageUrl || 'https://sonicstream.com/og-image.jpg';
+    : `https://v12sonicstream.com/marketplace/${item.id}`;
+  const imageUrl = item.imageUrl || 'https://v12sonicstream.com/media/sonicstream-hero-poster.jpg';
   const price = item.price ?? (item.priceCents ? item.priceCents / 100 : 0);
 
   return (

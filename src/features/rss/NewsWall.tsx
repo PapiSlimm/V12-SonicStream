@@ -24,7 +24,7 @@ interface NewsWallProps {
 export const NewsWall: React.FC<NewsWallProps> = ({ 
   type = 'all', 
   title = 'News Wall', 
-  description = 'Automated global music industry feeds. Real-time releases, trending videos, and breaking company news.' 
+  description = 'New releases, videos and products from the SonicStream community.' 
 }) => {
   const [feeds, setFeeds] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -58,9 +58,9 @@ export const NewsWall: React.FC<NewsWallProps> = ({
     }
   };
 
-  const filteredFeeds = feeds.filter(feed => 
+  const filteredFeeds = feeds.filter(feed => (filter === 'all' || feed.type === filter) && (
     feed.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    feed.content.toLowerCase().includes(searchQuery.toLowerCase())
+    feed.content.toLowerCase().includes(searchQuery.toLowerCase()))
   );
 
   const getIcon = (type: string) => {
@@ -89,7 +89,7 @@ export const NewsWall: React.FC<NewsWallProps> = ({
           >
             <div className="inline-flex items-center gap-2 px-4 py-1.5 bg-emerald-500/10 border border-emerald-500/20 rounded-full text-emerald-400 text-[10px] font-black uppercase tracking-[0.2em]">
               <RefreshCw size={14} className="animate-spin-slow" />
-              Live Industry Intelligence
+              Community
             </div>
             <h1 className="text-7xl md:text-9xl font-black uppercase tracking-tighter italic leading-[0.85]">
               Sonic <span className="text-transparent bg-clip-text bg-gradient-to-r from-emerald-400 to-blue-500">{title}</span>
@@ -104,14 +104,14 @@ export const NewsWall: React.FC<NewsWallProps> = ({
               <Search className="absolute left-6 top-1/2 -translate-y-1/2 text-zinc-500 group-focus-within:text-emerald-400 transition-colors" size={20} />
               <input 
                 type="text" 
-                placeholder="Search global industry feeds..."
+                placeholder="Search the wall…"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full bg-zinc-900/50 border border-white/5 rounded-[32px] py-5 pl-16 pr-6 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/50 focus:bg-zinc-900 transition-all"
               />
             </div>
             <div className="flex bg-zinc-900/50 p-1.5 rounded-[32px] border border-white/5">
-              {['all', 'news', 'release', 'video'].map((t) => (
+              {['all', 'release', 'video', 'product'].map((t) => (
                 <button
                   key={t}
                   onClick={() => setFilter(t)}
@@ -229,35 +229,13 @@ export const NewsWall: React.FC<NewsWallProps> = ({
               <Newspaper className="text-zinc-700" size={40} />
             </div>
             <div className="space-y-2">
-              <h3 className="text-2xl font-bold">No news found</h3>
-              <p className="text-zinc-500">Try adjusting your search or filters to see more industry updates.</p>
+              <h3 className="text-2xl font-bold">Nothing on the wall yet</h3>
+              <p className="text-zinc-500">New releases, videos and products appear here as members publish them.</p>
             </div>
           </div>
         )}
       </main>
 
-      {/* Footer CTA */}
-      <section className="max-w-7xl mx-auto px-8">
-        <div className="bg-gradient-to-br from-emerald-500/10 to-blue-500/10 border border-white/5 rounded-[48px] p-16 relative overflow-hidden">
-          <div className="absolute top-0 right-0 p-12 opacity-5">
-            <TrendingUp size={200} />
-          </div>
-          <div className="relative z-10 max-w-2xl space-y-8">
-            <h2 className="text-4xl font-black uppercase tracking-tighter italic">Stay Ahead of the Curve</h2>
-            <p className="text-zinc-400 text-lg leading-relaxed">
-              Our automated RSS platform aggregates data from 50+ premium music industry sources. Get real-time alerts on new signings, chart movements, and tech breakthroughs.
-            </p>
-            <div className="flex flex-wrap gap-4">
-              <button className="px-8 py-4 bg-white text-white rounded-2xl font-black uppercase tracking-widest hover:bg-zinc-600 transition-all shadow-2xl">
-                Configure Alerts
-              </button>
-              <button className="px-8 py-4 bg-white/5 border border-white/10 rounded-2xl font-black uppercase tracking-widest hover:bg-white/10 transition-all">
-                Source Directory
-              </button>
-            </div>
-          </div>
-        </div>
-      </section>
     </div>
   );
 };

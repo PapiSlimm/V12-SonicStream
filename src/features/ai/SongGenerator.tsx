@@ -44,7 +44,7 @@ export const SongGenerator = () => {
           <Music className="w-8 h-8 text-teal-400" /> AI Song Generator
         </h2>
         <p className="text-zinc-400">
-          Full songs with vocals, up to 5 minutes — powered by MiniMax Music 3.0
+          Full songs with vocals, up to 5 minutes
         </p>
       </div>
 

@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { all, run, get } from '../db.js';
 import { authenticateToken, AuthRequest } from '../domains/identity/auth.js';
 import { AppError } from '../middleware/error.js';
-import { refreshRSSFeeds } from '../services/rssService.js';
+import { REAL_FEED_ITEMS, refreshRSSFeeds } from '../services/rssService.js';
 
 const router = Router();
 
@@ -10,7 +10,7 @@ router.get('/', authenticateToken, async (req: AuthRequest, res) => {
   try {
     // Generate/refresh feeds dynamically so they are automated daily
     await refreshRSSFeeds();
-    const feeds = await all('SELECT * FROM rss_feeds ORDER BY created_at DESC LIMIT 100');
+    const feeds = await all(`SELECT * FROM rss_feeds WHERE ${REAL_FEED_ITEMS} ORDER BY created_at DESC LIMIT 100`);
     res.json(feeds);
   } catch (err) {
     console.error('Error fetching RSS feeds:', err);

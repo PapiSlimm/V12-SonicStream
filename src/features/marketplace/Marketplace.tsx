@@ -1,3 +1,4 @@
+import { NO_ARTWORK } from '../../shared/placeholder';
 import { useState, useEffect, useMemo, useDeferredValue } from 'react';
 import { Link } from 'react-router-dom';
 import { 
@@ -5,11 +6,9 @@ import {
   Users,
   Package,
   Zap,
-  ArrowRight,
   Play,
   Music,
   ShoppingBag,
-  Truck,
   Calendar,
   Copy,
   Globe,
@@ -25,7 +24,6 @@ import { useAuth } from '../../context/AuthContext';
 import toast from 'react-hot-toast';
 import { motion, AnimatePresence } from 'framer-motion';
 
-// Sub-components
 import { ProductCard } from './components/ProductCard';
 import { CartDrawer } from './components/CartDrawer';
 import { Filters } from './components/Filters';
@@ -33,15 +31,6 @@ import { SearchBar } from './components/SearchBar';
 import { QuickViewModal } from './components/QuickViewModal';
 import { TrackCard } from '../../components/music/TrackCard';
 import { useTrack } from '../../context/TrackContext';
-import { 
-  BeatLab, 
-  ServicesHub, 
-  TicketsCenter, 
-  AffiliateCenter, 
-  AiCreatorSuite, 
-  MarketplaceAnalytics, 
-  DeveloperApiPanel 
-} from './components/CreatorMarketplaceViews';
 
 type FilterType = 'all' | 'digital_download' | 'webinar' | 'membership' | 'physical_good' | 'ticket';
 
@@ -60,8 +49,6 @@ const Marketplace = () => {
   const [showCart, setShowCart] = useState(false);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [shareProduct, setShareProduct] = useState<Product | null>(null);
-  const [activeSegment, setActiveSegment] = useState<'all' | 'merch' | 'streaming' | 'bookings'>('all');
-  const [marketplaceTab, setMarketplaceTab] = useState<'store' | 'beats' | 'services' | 'tickets' | 'affiliate' | 'ai' | 'analytics' | 'api'>('store');
   
   // Selling merchandise states
   const [showSellModal, setShowSellModal] = useState(false);
@@ -114,9 +101,9 @@ const Marketplace = () => {
     }
 
     setSubmittingProduct(true);
-    const toastId = toast.loading('Listing product and broadcasting to News Wall...');
+    const toastId = toast.loading('Listing your product…');
     try {
-      const imageUrl = sellImage || `https://images.unsplash.com/photo-1521572267360-ee0c2909d518?auto=format&fit=crop&w=600&q=80`;
+      const imageUrl = sellImage;
       
       // 1. Create product in Firebase Firestore (makes it live on Marketplace)
       const result = await api.commerce.products.create({
@@ -235,7 +222,7 @@ const Marketplace = () => {
   if (loading) return (
     <div className="flex flex-col items-center justify-center py-32 space-y-4">
       <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-emerald-500" />
-      <p className="text-zinc-500 font-black uppercase tracking-widest text-xs">Syncing Global Inventory...</p>
+      <p className="text-zinc-500 font-black uppercase tracking-widest text-xs">Loading the marketplace…</p>
     </div>
   );
 
@@ -246,7 +233,7 @@ const Marketplace = () => {
         <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-center">
           <span className="text-[11px] font-black uppercase tracking-widest text-emerald-400">Make Money Here</span>
           <Link to="/pricing" className="text-xs font-bold text-white hover:text-emerald-400 transition-colors">
-            Pro Tier: 80/20 splits + instant payouts →
+            Pro plan: 2% commission →
           </Link>
           <Link to="/dashboard" className="text-xs font-bold text-zinc-300 hover:text-white transition-colors">
             Sell your products · 0 listing fees
@@ -273,7 +260,7 @@ const Marketplace = () => {
             Unified Creator Marketplace
           </div>
           
-          <h1 className="text-6xl md:text-9xl font-black text-white tracking-tighter leading-[0.85]">
+          <h1 className="text-4xl sm:text-6xl xl:text-8xl font-black text-white tracking-tighter leading-[0.85]">
             Everything for the
             <br />
             <span className="bg-gradient-to-r from-emerald-400 via-blue-400 to-purple-400 bg-clip-text text-transparent">
@@ -282,42 +269,9 @@ const Marketplace = () => {
           </h1>
           
           <p className="text-xl text-zinc-400 max-w-2xl mx-auto font-medium leading-relaxed">
-            From HLS streaming to global print-on-demand and real-time gig bookings. 
-            The only marketplace built on AI-powered distribution.
+            Music, merch, downloads and memberships, straight from the people who make them.
           </p>
 
-          {/* Feature Categories (Pillars from Request) */}
-          <div className="grid md:grid-cols-3 gap-6 max-w-5xl mx-auto pt-16">
-            {[
-              { id: 'streaming', title: 'Music & HLS', desc: 'DASH/HLS + 3D Players', icon: Music, color: 'emerald', tab: 'beats' },
-              { id: 'merch', title: 'Print-on-Demand', desc: 'Global POD Fulfillment', icon: Truck, color: 'blue', tab: 'store' },
-              { id: 'bookings', title: 'Gig Bookings', desc: 'Secure Venue Marketplace', icon: Calendar, color: 'purple', tab: 'services' }
-            ].map((pillar) => (
-              <button
-                key={pillar.id}
-                onClick={() => {
-                  setActiveSegment(pillar.id as any);
-                  setMarketplaceTab(pillar.tab as any);
-                }}
-                className={`group relative p-8 rounded-[40px] border transition-all text-left space-y-6 ${
-                  activeSegment === pillar.id 
-                    ? `bg-${pillar.color}-500/10 border-${pillar.color}-500/50` 
-                    : 'bg-white/5 border-white/10 hover:border-white/20'
-                }`}
-              >
-                <div className={`w-14 h-14 bg-${pillar.color}-500 text-black rounded-2xl flex items-center justify-center transition-transform group-hover:scale-110`}>
-                  <pillar.icon size={28} />
-                </div>
-                <div>
-                  <h3 className="text-2xl font-black text-white uppercase tracking-tight">{pillar.title}</h3>
-                  <p className="text-zinc-500 font-medium">{pillar.desc}</p>
-                </div>
-                <div className="absolute bottom-8 right-8 opacity-20 group-hover:opacity-100 transition-opacity">
-                  <ArrowRight size={24} className="text-white" />
-                </div>
-              </button>
-            ))}
-          </div>
         </div>
       </div>
 
@@ -326,36 +280,6 @@ const Marketplace = () => {
       */}
       <div className="max-w-7xl mx-auto px-6 space-y-16 -mt-24 relative z-20 pb-32">
         
-        {/* SUB-MARKETPLACES TAB SELECTOR (PHASES 1-14) */}
-        <div className="overflow-x-auto pb-4 scrollbar-none">
-          <div className="flex gap-2.5 bg-zinc-900/80 backdrop-blur-3xl p-3.5 rounded-[32px] border border-white/5 shadow-2x min-w-max">
-            {[
-              { id: 'store', name: 'Featured Drops', desc: 'Merchandise & Goods' },
-              { id: 'beats', name: 'Beats Lab', desc: 'BPM, Key Licensing' },
-              { id: 'services', name: 'Services Hub', desc: 'Escrow & Freelance' },
-              { id: 'tickets', name: 'QR Tickets', desc: 'Event Checked-In' },
-              { id: 'affiliate', name: 'Affiliate Portal', desc: 'Referral ledger' },
-              { id: 'ai', name: 'AI Suite', desc: 'SEO Copilot Suite' },
-              { id: 'analytics', name: 'Stats & Fraud', desc: 'Anti-bot funnels' },
-              { id: 'api', name: 'Developers API', desc: 'External Gateway' }
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                onClick={() => setMarketplaceTab(tab.id as any)}
-                className={`flex flex-col items-start px-7 py-3 rounded-2xl transition-all font-sans relative shrink-0 text-left ${
-                  marketplaceTab === tab.id 
-                    ? 'bg-zinc-700 text-white shadow-lg shadow-black/10' 
-                    : 'text-zinc-400 hover:text-white hover:bg-white/5'
-                }`}
-              >
-                <span className="text-[11px] font-black uppercase tracking-wider">{tab.name}</span>
-                <span className={`text-[8px] font-semibold mt-0.5 uppercase ${marketplaceTab === tab.id ? 'text-black/60' : 'text-zinc-500'}`}>{tab.desc}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {marketplaceTab === 'store' && (
           <div className="space-y-32">
             {/* SHOP TOOLBAR */}
             <div className="flex flex-col md:flex-row gap-6 items-center justify-between bg-zinc-900/60 backdrop-blur-3xl p-8 rounded-[40px] border border-white/5 shadow-2xl">
@@ -389,7 +313,6 @@ const Marketplace = () => {
                 </div>
                 <div className="hidden md:flex gap-2">
                   <span className="px-4 py-2 bg-white/5 rounded-xl text-[10px] font-black uppercase text-zinc-500">Live Items: {filteredProducts.length}</span>
-                  <span className="px-4 py-2 bg-white/5 rounded-xl text-[10px] font-black uppercase text-zinc-500">Global Sellers: 42</span>
                 </div>
               </div>
 
@@ -412,32 +335,28 @@ const Marketplace = () => {
                 <div className="flex flex-col items-center justify-center py-32 text-center space-y-6 bg-zinc-950/50 rounded-[40px] border border-dashed border-white/10">
                   <Package size={48} className="text-zinc-800" />
                   <div className="space-y-2">
-                    <h3 className="text-xl font-bold text-white">No products match your criteria</h3>
-                    <p className="text-zinc-500">Try exploring other categories or clearing your search.</p>
+                    <h3 className="text-xl font-bold text-white">{products.length ? 'No products match your search' : 'The first products are on their way'}</h3>
+                    <p className="text-zinc-500">{products.length ? 'Try another category or clear your search.' : 'Be the first to list something here.'}</p>
                   </div>
                   <button 
-                    onClick={() => { setFilter('all'); setSearchQuery(''); setActiveSegment('all'); }}
+                    onClick={() => { setFilter('all'); setSearchQuery(''); }}
                     className="px-8 py-3 bg-white/5 hover:bg-white/10 rounded-2xl text-[10px] font-black uppercase tracking-widest text-white transition-all border border-white/5"
                   >
-                    Reset Marketplace
+                    Show everything
                   </button>
                 </div>
               )}
             </section>
 
-            {/* TRENDING TRACKS (Streaming Segment) */}
-            <section className="bg-zinc-900/40 rounded-[60px] p-12 border border-white/5 space-y-12">
+            {tracks.length > 0 && <section className="bg-zinc-900/40 rounded-[60px] p-12 border border-white/5 space-y-12">
               <div className="flex items-center justify-between">
                 <div className="space-y-2">
                   <div className="flex items-center gap-2 text-blue-400 text-[10px] font-black uppercase tracking-widest">
                     <Play size={12} fill="currentColor" />
-                    DASH / HLS Streaming Store
+                    Music
                   </div>
-                  <h2 className="text-4xl font-black text-white tracking-tighter uppercase">Viral Recordings</h2>
+                  <h2 className="text-4xl font-black text-white tracking-tighter uppercase">New music</h2>
                 </div>
-                <button className="px-8 py-4 bg-white/5 hover:bg-zinc-700 hover:text-white rounded-2xl text-[10px] font-black uppercase tracking-widest text-white transition-all">
-                  Launch Player
-                </button>
               </div>
               
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
@@ -447,161 +366,11 @@ const Marketplace = () => {
                     track={track} 
                     index={i} 
                     onPlay={(t) => playTrack(t)}
-                    onBuy={(t) => toast.success(`Buying ${t.title}...`)}
                   />
                 ))}
               </div>
-            </section>
-
-            {/* PRINT ON DEMAND HIGHLIGHT */}
-            <div className="grid md:grid-cols-2 gap-8">
-              <div className="bg-gradient-to-br from-blue-600 to-indigo-900 rounded-[50px] p-12 text-white flex flex-col justify-between min-h-[500px] overflow-hidden relative group">
-                <div className="absolute top-0 right-0 w-80 h-80 bg-blue-400 blur-[100px] opacity-20 group-hover:opacity-40 transition-opacity" />
-                <div className="space-y-8 relative z-10">
-                  <div className="w-16 h-16 bg-white/10 backdrop-blur-md rounded-2xl flex items-center justify-center">
-                    <Truck size={32} />
-                  </div>
-                  <h2 className="text-5xl font-black tracking-tighter uppercase leading-tight">
-                    Your Merch.<br />Global Delivery.
-                  </h2>
-                  <p className="text-blue-100 text-lg font-medium max-w-sm">
-                    Connect your Print-On-Demand account and sell high-quality hoodies, tees, and more directly to your fans.
-                  </p>
-                </div>
-                <button className="relative z-10 self-start px-10 py-5 bg-white text-blue-600 rounded-2xl font-black uppercase tracking-widest hover:scale-105 transition-all">
-                  Manage Collection
-                </button>
-                <div className="absolute bottom-0 right-0 p-12 translate-x-12 translate-y-12 opacity-10 group-hover:opacity-20 transition-opacity pointer-events-none">
-                  <Package size={300} />
-                </div>
-              </div>
-
-              <div className="bg-zinc-900 border border-white/5 rounded-[50px] p-12 flex flex-col justify-between min-h-[500px]">
-                <div className="space-y-8">
-                  <div className="w-16 h-16 bg-zinc-700 text-white rounded-2xl flex items-center justify-center">
-                    <Calendar size={32} />
-                  </div>
-                  <h2 className="text-5xl font-black text-white tracking-tighter uppercase leading-tight">
-                    Secure Your<br /><span className="text-emerald-500">Next Gig.</span>
-                  </h2>
-                  <p className="text-zinc-500 text-lg font-medium max-w-sm">
-                    Browse verified venues and book performances with integrated technical riders and escrow payments.
-                  </p>
-                </div>
-                <div className="space-y-4">
-                  <p className="text-[10px] font-black uppercase tracking-widest text-zinc-600">Active Opportunities:</p>
-                  <div className="flex -space-x-4">
-                    {[1, 2, 3, 4].map(i => (
-                      <img key={i} className="w-12 h-12 rounded-full border-4 border-black object-cover" src={`https://picsum.photos/seed/venue${i}/100/100`} alt="" />
-                    ))}
-                    <div className="w-12 h-12 rounded-full border-4 border-black bg-zinc-800 flex items-center justify-center text-[10px] font-black text-zinc-500">+12</div>
-                  </div>
-                  <button 
-                    onClick={() => window.location.href='/bookings'}
-                    className="w-full py-5 bg-white/5 hover:bg-zinc-700 hover:text-white border border-white/5 rounded-2xl font-black uppercase tracking-widest text-white transition-all mt-4"
-                  >
-                    Search Venues
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* SHOPPABLE LIVESTREAMS (AI GROUNDED) */}
-            <div className="space-y-12 px-2">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-4">
-                  <div className="flex items-center gap-2 text-rose-500 text-[10px] font-black uppercase tracking-widest">
-                    <span className="w-2 h-2 bg-rose-500 rounded-full animate-ping" />
-                    Live Social Commerce
-                  </div>
-                  <h2 className="text-3xl font-black text-white tracking-tighter uppercase">Shop The Stream</h2>
-                </div>
-                <button className="text-emerald-500 font-black uppercase tracking-widest text-xs flex items-center gap-2 hover:gap-3 transition-all underline underline-offset-8">
-                  Explore Live Drops
-                  <ArrowRight size={16} />
-                </button>
-              </div>
-              
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-12">
-                {[1, 2, 3].map(i => (
-                  <div key={i} className="group cursor-pointer space-y-6">
-                    <div className="relative aspect-video rounded-[40px] overflow-hidden border border-white/5">
-                      <img 
-                        src={`https://picsum.photos/seed/live${i}/800/450`} 
-                        alt="Stream" 
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
-                        referrerPolicy="no-referrer"
-                      />
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
-                      <div className="absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                        <div className="w-16 h-16 bg-white/10 backdrop-blur-md rounded-full flex items-center justify-center text-white scale-90 group-hover:scale-100 transition-transform">
-                          <Play size={24} fill="currentColor" />
-                        </div>
-                      </div>
-                      <div className="absolute top-6 left-6 flex gap-3">
-                        <div className="px-4 py-1.5 bg-rose-500 text-white rounded-xl text-[10px] font-black uppercase tracking-widest flex items-center gap-2">
-                          <span className="w-1.5 h-1.5 bg-white rounded-full animate-pulse" />
-                          Live
-                        </div>
-                      </div>
-                    </div>
-                    <div className="space-y-2 px-4">
-                      <h4 className="text-xl font-bold text-white group-hover:text-emerald-400 transition-colors">V12 Studio Drop #{i}</h4>
-                      <div className="flex items-center justify-between">
-                        <p className="text-zinc-500 text-sm font-medium">Official V12 Soundware</p>
-                        <div className="flex items-center gap-2 text-zinc-600 text-xs font-bold uppercase tracking-widest">
-                           <Users size={14} /> 1.{i}k watching
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
+            </section>}
           </div>
-        )}
-
-        {marketplaceTab === 'beats' && (
-          <div className="py-6">
-            <BeatLab onAddToCart={addToCart} currentUser={user} />
-          </div>
-        )}
-
-        {marketplaceTab === 'services' && (
-          <div className="py-6">
-            <ServicesHub onAddToCart={addToCart} currentUser={user} />
-          </div>
-        )}
-
-        {marketplaceTab === 'tickets' && (
-          <div className="py-6">
-            <TicketsCenter onAddToCart={addToCart} currentUser={user} />
-          </div>
-        )}
-
-        {marketplaceTab === 'affiliate' && (
-          <div className="py-6">
-            <AffiliateCenter onAddToCart={addToCart} currentUser={user} />
-          </div>
-        )}
-
-        {marketplaceTab === 'ai' && (
-          <div className="py-6">
-            <AiCreatorSuite onAddToCart={addToCart} currentUser={user} />
-          </div>
-        )}
-
-        {marketplaceTab === 'analytics' && (
-          <div className="py-6">
-            <MarketplaceAnalytics onAddToCart={addToCart} currentUser={user} />
-          </div>
-        )}
-
-        {marketplaceTab === 'api' && (
-          <div className="py-6">
-            <DeveloperApiPanel onAddToCart={addToCart} currentUser={user} />
-          </div>
-        )}
       </div>
 
       {/* OVERLAYS */}
@@ -818,7 +587,7 @@ const Marketplace = () => {
                   <div className="space-y-4 bg-black/30 p-6 rounded-[32px] border border-white/5">
                     <div className="aspect-square bg-zinc-800 rounded-2xl overflow-hidden relative">
                       <img 
-                        src={shareProduct.imageUrl || 'https://images.unsplash.com/photo-1521572267360-ee0c2909d518?auto=format&fit=crop&w=600&q=80'} 
+                        src={shareProduct.imageUrl || NO_ARTWORK} 
                         alt={shareProduct.name}
                         className="w-full h-full object-cover"
                         referrerPolicy="no-referrer"

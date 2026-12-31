@@ -5,7 +5,7 @@
  * own `events` table (shared DB — no external service in the path).
  */
 import { Router } from 'express';
-import { authenticateToken, AuthRequest, requireArtist } from '../identity/auth.js';
+import { authenticateToken, AuthRequest } from '../identity/auth.js';
 import { AppError } from '../../middleware/error.js';
 import { notify, notifyAdmins } from '../social/notification.service.js';
 import { all, get, run } from '../../db.js';
@@ -27,7 +27,7 @@ router.get('/mine', authenticateToken, async (req: AuthRequest, res) => {
 });
 
 /* ── POST /api/events — create ─────────────────────────────────────────── */
-router.post('/', authenticateToken, requireArtist, async (req: AuthRequest, res) => {
+router.post('/', authenticateToken, async (req: AuthRequest, res) => {
   const { title, description, date, venue, city, price, ticketsAvailable, artistName, imageUrl, genre } = req.body || {};
   if (!title) throw new AppError('title is required', 400);
 
@@ -43,7 +43,7 @@ router.post('/', authenticateToken, requireArtist, async (req: AuthRequest, res)
 });
 
 /* ── PUT /api/events/:id — update own event ────────────────────────────── */
-router.put('/:id', authenticateToken, requireArtist, async (req: AuthRequest, res) => {
+router.put('/:id', authenticateToken, async (req: AuthRequest, res) => {
   const ev = await get<any>('SELECT * FROM events WHERE id = ?', [req.params.id]);
   if (!ev) throw new AppError('Event not found', 404);
   if (ev.organizerId !== req.user?.id) throw new AppError('Unauthorized', 403);
@@ -61,7 +61,7 @@ router.put('/:id', authenticateToken, requireArtist, async (req: AuthRequest, re
 });
 
 /* ── DELETE /api/events/:id — delete own event ─────────────────────────── */
-router.delete('/:id', authenticateToken, requireArtist, async (req: AuthRequest, res) => {
+router.delete('/:id', authenticateToken, async (req: AuthRequest, res) => {
   const ev = await get<any>('SELECT * FROM events WHERE id = ?', [req.params.id]);
   if (!ev) throw new AppError('Event not found', 404);
   if (ev.organizerId !== req.user?.id) throw new AppError('Unauthorized', 403);

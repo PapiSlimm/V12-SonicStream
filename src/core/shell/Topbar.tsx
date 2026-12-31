@@ -1,3 +1,4 @@
+import { useLayoutStore } from '../state/layout.store';
 import { useState, useEffect } from 'react';
 import { 
   Search, 
@@ -19,7 +20,8 @@ import {
   Users,
   Music,
   Compass,
-  Video
+  Video,
+  Menu
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useOverlayStore } from '../state/overlay.store';
@@ -29,6 +31,7 @@ import { toast } from 'react-hot-toast';
 import { openBillingPortal } from '../../lib/billingPortal';
 
 export const Topbar = () => {
+  const setSidebarOpen = useLayoutStore(s => s.setSidebarOpen);
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
@@ -94,10 +97,11 @@ export const Topbar = () => {
   ];
 
   return (
-    <header className="sticky top-0 z-40 backdrop-blur-md border-b border-white/5 bg-black/20 px-8 py-4">
-      <div className="flex items-center justify-between gap-8">
+    <header className="sticky top-0 z-40 backdrop-blur-md border-b border-white/5 bg-black/60 lg:bg-black/20 px-4 lg:px-8 py-4">
+      <div className="flex items-center justify-between gap-3 lg:gap-8">
+        <button onClick={() => setSidebarOpen(true)} aria-label="Open menu" className="lg:hidden p-2 rounded-xl text-white hover:bg-white/10 shrink-0"><Menu size={22} /></button>
         {/* Search Bar */}
-        <form onSubmit={handleSearch} className="flex-1 max-w-md relative group">
+        <form onSubmit={handleSearch} className="flex-1 min-w-0 max-w-md relative group">
           <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-zinc-500 group-focus-within:text-emerald-400 transition-colors" size={18} />
           <input 
             type="text" 
@@ -139,7 +143,7 @@ export const Topbar = () => {
             }`}
           >
             <Grid size={16} />
-            <span>Services</span>
+            <span className="hidden sm:inline">Services</span>
             <ChevronDown size={14} className={`transition-transform duration-200 ${showServicesMenu ? 'rotate-180' : ''}`} />
           </button>
 

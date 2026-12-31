@@ -170,39 +170,6 @@ Welcome to ${APP_NAME}, the all-in-one platform for indie artists.
         </div>
       </section>
 
-      {/* Tutorial Section */}
-      <section className="space-y-12">
-        <div className="text-center space-y-4">
-          <h2 className="text-4xl font-black text-white uppercase tracking-tight">Interactive Tutorials</h2>
-          <p className="text-zinc-500">Master the platform with our step-by-step guides.</p>
-        </div>
-        <div className="grid md:grid-cols-2 gap-8">
-          <div className="relative aspect-video rounded-[40px] overflow-hidden group border border-white/5">
-            <img src="https://picsum.photos/seed/tut1/800/450" className="w-full h-full object-cover opacity-40 group-hover:scale-105 transition-transform duration-700" alt="" />
-            <div className="absolute inset-0 flex items-center justify-center">
-              <div className="w-16 h-16 bg-white text-black rounded-full flex items-center justify-center shadow-2xl">
-                <Play size={24} fill="black" />
-              </div>
-            </div>
-            <div className="absolute bottom-8 left-8">
-              <h3 className="text-2xl font-black text-white uppercase tracking-tight">Artist Onboarding</h3>
-              <p className="text-zinc-400 text-sm">Learn how to set up your profile for success.</p>
-            </div>
-          </div>
-          <div className="relative aspect-video rounded-[40px] overflow-hidden group border border-white/5">
-            <img src="https://picsum.photos/seed/tut2/800/450" className="w-full h-full object-cover opacity-40 group-hover:scale-105 transition-transform duration-700" alt="" />
-            <div className="absolute inset-0 flex items-center justify-center">
-              <div className="w-16 h-16 bg-white text-black rounded-full flex items-center justify-center shadow-2xl">
-                <Play size={24} fill="black" />
-              </div>
-            </div>
-            <div className="absolute bottom-8 left-8">
-              <h3 className="text-2xl font-black text-white uppercase tracking-tight">Mastering Workflow</h3>
-              <p className="text-zinc-400 text-sm">Get the most out of our V12 AI mastering engine.</p>
-            </div>
-          </div>
-        </div>
-      </section>
     </div>
   );
 };

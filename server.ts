@@ -844,7 +844,10 @@ function initRealtime(app: Express, server: http.Server) {
     }
 
     try {
-      const decoded = await firebaseAuth.verifyIdToken(token);
+      // Our own sign-ins first. This was Firebase-only, so every signed-in member was refused here and could not go live.
+      let decoded: any;
+      try { const p = JWTService.verifyToken(token); if (p?.uid) decoded = { uid: p.uid, email: p.email }; } catch { /* not one of ours */ }
+      decoded ??= await firebaseAuth.verifyIdToken(token);
       tokenCache.set(token, decoded);
       socket.data.user = decoded;
       next();

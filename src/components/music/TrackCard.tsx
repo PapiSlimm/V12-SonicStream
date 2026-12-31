@@ -1,3 +1,4 @@
+import { NO_ARTWORK } from '../../shared/placeholder';
 import React from 'react';
 import { motion } from 'framer-motion';
 import { Play, CheckCircle, Zap } from 'lucide-react';
@@ -21,7 +22,7 @@ export const TrackCard: React.FC<TrackCardProps> = ({ track, onPlay, onBuy, inde
       className="relative group rounded-[32px] overflow-hidden aspect-[4/5] border border-white/5 bg-zinc-900/50"
     >
       <img 
-        src={track.coverUrl || `https://picsum.photos/seed/track${track.id}/500/600`} 
+        src={track.coverUrl || NO_ARTWORK} 
         className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-700 opacity-60 group-hover:opacity-80" 
         alt={track.title} 
         referrerPolicy="no-referrer"

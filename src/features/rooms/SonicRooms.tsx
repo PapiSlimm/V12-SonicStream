@@ -1,3 +1,4 @@
+import { NO_ARTWORK } from '../../shared/placeholder';
 import { useState, useEffect, useRef } from 'react';
 import { Users, MessageSquare, Play, Pause, Send, Headphones, Plus, LogOut } from 'lucide-react';
 import { io, Socket } from 'socket.io-client';
@@ -155,7 +156,7 @@ export const SonicRooms = () => {
             >
               <div className="w-48 h-48 mx-auto rounded-[40px] overflow-hidden shadow-2xl shadow-emerald-500/20">
                 <img 
-                  src={currentTrack.coverUrl || `https://picsum.photos/seed/${currentTrack.id}/400/400`} 
+                  src={currentTrack.coverUrl || NO_ARTWORK} 
                   className="w-full h-full object-cover"
                   alt={currentTrack.title}
                   referrerPolicy="no-referrer"

@@ -7,7 +7,7 @@ interface LayoutState {
 }
 
 export const useLayoutStore = create<LayoutState>((set) => ({
-  sidebarOpen: true,
+  sidebarOpen: typeof window === 'undefined' || window.innerWidth >= 1024, // on a phone the menu starts closed
   toggleSidebar: () => set((state) => ({ sidebarOpen: !state.sidebarOpen })),
   setSidebarOpen: (open) => set({ sidebarOpen: open }),
 }));
