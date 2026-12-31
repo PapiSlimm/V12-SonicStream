@@ -58,10 +58,12 @@ router.get('/membership/:trackId', authenticateToken, async (req: AuthRequest, r
 });
 
 // Get a single playlist with its tracks
-router.get('/:id', async (req, res) => {
-  const { id } = req.params;
-  const playlist = await get('SELECT * FROM playlists WHERE id = ?', [id]);
-  if (!playlist) throw new AppError('Playlist not found', 404);
+// Anyone can open a public one. A private one answers "not found" to everybody except its owner and collaborators.
+router.get('/:id', (req, res, next) => req.headers.authorization ? authenticateToken(req, res, next) : next(), async (req: AuthRequest, res) => {
+  const id = Number(req.params.id) || 0;
+  const playlist = await get<any>('SELECT * FROM playlists WHERE id = ?', [id]);
+  const mine = playlist && req.user && (playlist.userId === req.user.id || await get('SELECT role FROM playlist_collaborators WHERE playlist_id = ? AND user_id = ?', [id, req.user.id]));
+  if (!playlist || (!Number(playlist.isPublic) && !mine)) throw new AppError('Playlist not found', 404);
 
   const tracks = await all(`
     SELECT t.*, pt.position 
@@ -84,7 +86,8 @@ router.get('/:id', async (req, res) => {
 // Update a playlist
 router.put('/:id', authenticateToken, async (req: AuthRequest, res) => {
   const { id } = req.params;
-  const { title, description, isPublic, isCollaborative, coverType, artworkUrl } = req.body;
+  const { title, description, isPublic, isCollaborative, coverType } = req.body;
+  const artworkUrl = req.body.artworkUrl || req.body.coverUrl;
 
   // Check if user is owner or collaborator with editor role
   const collab = await get('SELECT role FROM playlist_collaborators WHERE playlist_id = ? AND user_id = ?', [id, req.user?.id]);
@@ -106,6 +109,19 @@ router.put('/:id', authenticateToken, async (req: AuthRequest, res) => {
     ]
   );
 
+  res.json({ success: true });
+});
+
+// Delete a playlist (the button existed; this route did not)
+router.delete('/:id', authenticateToken, async (req: AuthRequest, res) => {
+  const id = Number(req.params.id) || 0;
+  const playlist = await get<any>('SELECT user_id FROM playlists WHERE id = ?', [id]);
+  if (!playlist || playlist.userId !== req.user?.id) throw new AppError('Playlist not found', 404);
+  await transaction(async (tx: any) => {
+    await tx.run('DELETE FROM playlist_tracks WHERE playlist_id = ?', [id]);
+    await tx.run('DELETE FROM playlist_collaborators WHERE playlist_id = ?', [id]);
+    await tx.run('DELETE FROM playlists WHERE id = ?', [id]);
+  });
   res.json({ success: true });
 });
 
@@ -195,17 +211,15 @@ router.put('/:id/reorder', authenticateToken, async (req: AuthRequest, res) => {
   // TRANSACTION' bracketed nothing the UPDATE ran in). transaction() runs the
   // callback on one client and rolls back automatically on throw.
   try {
-    const whenClauses = trackIds.map(() => `WHEN track_id = ? THEN ?`).join(' ');
+    const whenClauses = trackIds.map((_: unknown, i: number) => `WHEN track_id = ? THEN ${i + 1}`).join(' ');
     const params: any[] = [];
-    trackIds.forEach((tid, index) => {
-      params.push(tid, index + 1);
-    });
+    params.push(...trackIds);
     params.push(id);
 
     const sql = `
       UPDATE playlist_tracks 
       SET position = CASE 
-        ${whenClauses}
+        ${whenClauses} ELSE position
       END
       WHERE playlist_id = ?
     `;

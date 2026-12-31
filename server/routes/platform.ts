@@ -18,7 +18,9 @@ import { getSignedUrl, getWritablePath, getGCSBucket, uploadToGCS } from '../uti
 import { acceptUpload } from '../middleware/upload.js';
 import { notifyAdmins } from '../domains/social/notification.service.js';
 import { JWTService } from '../domains/identity/jwt.service.js';
+import { founderSeats } from '../domains/identity/founders.js';
 import { PRICING_COMMISSION } from '../domains/finance/planCommission.js';
+import { randomUUID } from 'crypto';
 import path from 'path';
 import fs from 'fs';
 
@@ -124,10 +126,21 @@ router.get('/email-logs', authenticateToken, async (req: AuthRequest, res) => {
 /* /api/site-builder moved to server/routes/sitebuilder.ts (2026-09-22 —
    full studio: pages, revisions, CMS collections, compiler, publish). */
 
+/* ── /api/founders — free seats left, for the public countdown ─────────── */
+router.get('/founders', async (_req, res) => { res.json(await founderSeats()); });
+
 /* ── /api/distribution ─────────────────────────────────────────────────── */
 router.get('/distribution/releases', authenticateToken, async (req: AuthRequest, res) => {
   const rows = await all('SELECT * FROM releases WHERE user_id = ? ORDER BY created_at DESC', [uid(req)]);
   res.json(rows || []);
+});
+router.post('/distribution/releases', authenticateToken, async (req: AuthRequest, res) => {
+  const { title, type, genre, releaseDate } = req.body || {};
+  if (!String(title || '').trim()) throw new AppError('Give the release a title first.', 400);
+  const id = `rel_${randomUUID()}`;
+  await run('INSERT INTO releases (id, user_id, artist_id, title, type, status, genre, release_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    [id, uid(req), uid(req), String(title).trim().slice(0, 200), String(type || 'SINGLE').slice(0, 20), 'PACKAGED', genre || null, releaseDate || null]);
+  res.status(201).json(await get('SELECT * FROM releases WHERE id = ?', [id]));
 });
 router.post('/distribution/releases/:id/distribute', authenticateToken, async (req: AuthRequest, res) => {
   const rel = await get<any>('SELECT * FROM releases WHERE id = ? AND user_id = ?', [req.params.id, uid(req)]);

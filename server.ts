@@ -21,6 +21,7 @@ import { LRUCache } from 'lru-cache';
 import { z } from 'zod';
 import { RateLimiterMemory } from 'rate-limiter-flexible';
 import { authenticateToken } from './server/domains/identity/auth.js';
+import { JWTService } from './server/domains/identity/jwt.service.js';
 import { auth as firebaseAuth } from './server/firebase-admin.js';
 import { errorHandler, logger } from './server/middleware/error.js';
 import rateLimit from 'express-rate-limit';
@@ -99,7 +100,7 @@ import stripeWebhookRouter from './server/routes/webhooks.js';
 import marketplaceRouter from './server/routes/marketplace.js';
 import tenantRouter from './server/routes/tenants.js';
 import { logClaudeCheck } from './server/services/claudeClient.js';
-import { seatExistingMembers } from './server/domains/identity/founders.js';
+import { promoteOwners, seatExistingMembers } from './server/domains/identity/founders.js';
 import { mailHandler } from './server/ecosystem/mail.js';
 import { logMailCheck } from './server/domains/social/notification.service.js';
 import ecosystemRouter, { ecosystemWebhookHandler } from './server/routes/ecosystem.js';
@@ -610,10 +611,9 @@ function initRoutes(app: Express) {
   // returned 200 unconditionally, telling the orchestrator the instance was ready even
   // when it could not serve a single DB-backed request. Point Render's Health Check Path
   // at /health/ready so a bad instance is kept out of rotation.
-  app.get('/health/ready', (req, res) => {
-    const health = updateServiceHealthGauges();
-    const ready = !!health.database;
-    res.status(ready ? 200 : 503).json({ ready, ...health });
+  app.get('/health/ready', async (_req, res) => {
+    const ready = await pingDB('SELECT 1').then(() => true, () => false);
+    res.status(ready ? 200 : 503).json({ ready });
   });
 
   let lastHealthCheckTime = 0;
@@ -701,9 +701,6 @@ Sitemap: ${config.APP_URL || 'https://sonicstream.com'}/sitemap.xml`);
     res.sendFile(docsPath);
   });
 
-  app.get('/pricing', (req, res) => {
-    res.redirect(301, '/#pricing');
-  });
 }
 
 interface PollOption {
@@ -1031,13 +1028,12 @@ function initRealtime(app: Express, server: http.Server) {
           allowedAttributes: {}
         });
 
+        // A member's name comes from their account, so nobody can speak as somebody else. Never send emails to a room.
+        const uid = socket.data.user?.uid;
+        if (uid && !socket.data.name) socket.data.name = (await dbGet<{ name: string }>('SELECT name FROM users WHERE id = ?', [uid]).catch(() => undefined))?.name;
         io.to(roomId).emit('new-message', { 
           message: sanitizedMessage, 
-          user: {
-            uid: socket.data.user?.uid,
-            email: socket.data.user?.email,
-            name: user?.name || socket.data.user?.name || 'Anonymous'
-          }, 
+          user: { uid, name: socket.data.name || user?.name || 'Guest' }, 
           timestamp: new Date() 
         });
 
@@ -1324,7 +1320,7 @@ async function initializeServices(): Promise<void> {
       try {
         await runMigrations();
         logger.info('[DB] Schema migrations completed.');
-        await seatExistingMembers();
+        await seatExistingMembers(); await promoteOwners();
       } catch (migErr: any) {
         logger.error('[DB] runMigrations threw:', migErr?.message, migErr?.stack);
         if (migErr?.fatal) {
@@ -1498,7 +1494,7 @@ async function startServer(): Promise<void> {
               const { runMigrations } = await import('./server/services/MigrationService.js');
               await runMigrations();
               logger.info('[API Startup] Schema migrations completed.');
-        await seatExistingMembers();
+        await seatExistingMembers(); await promoteOwners();
             } catch (migErr: any) {
               logger.error('[API Startup] runMigrations threw:', migErr?.message, migErr?.stack);
               if (migErr?.fatal) {

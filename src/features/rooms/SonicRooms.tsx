@@ -5,17 +5,21 @@ import { io, Socket } from 'socket.io-client';
 import { useAuth } from '../../context/AuthContext';
 import { useTrack } from '../../context/TrackContext';
 import { cn } from '../../utils/cn';
+import { artistOf, useCatalogueTracks } from '../seo/catalogue';
 import { motion, AnimatePresence } from 'framer-motion';
 
 interface Message {
-  user: string;
+  user: { uid?: string; name: string };
   message: string;
-  timestamp: Date;
 }
 
 export const SonicRooms = () => {
-  const { user } = useAuth();
-  const { currentTrack, playTrack, isPlaying, setIsPlaying } = useTrack();
+  const { user, token } = useAuth();
+  const player = useTrack();
+  const { currentTrack, playTrack, isPlaying, setIsPlaying } = player;
+  const latest = useRef(player);
+  latest.current = player;
+  const { data: tracks } = useCatalogueTracks();
   const [roomId, setRoomId] = useState<string | null>(null);
   const [inputRoomId, setInputRoomId] = useState('');
   const [messages, setMessages] = useState<Message[]>([]);
@@ -23,29 +27,20 @@ export const SonicRooms = () => {
   const socketRef = useRef<Socket | null>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
 
+  // One connection per room. It used to be remade every time the song changed, which dropped the room.
   useEffect(() => {
-    if (roomId) {
-      socketRef.current = io(window.location.origin);
-      
-      socketRef.current.emit('join-room', roomId);
-
-      socketRef.current.on('playback-update', ({ track, isPlaying: remoteIsPlaying }) => {
-        // In a real app, we'd sync position too
-        if (track && (!currentTrack || track.id !== currentTrack.id)) {
-          playTrack(track);
-        }
-        setIsPlaying(remoteIsPlaying);
-      });
-
-      socketRef.current.on('new-message', (msg: Message) => {
-        setMessages(prev => [...prev, msg]);
-      });
-
-      return () => {
-        socketRef.current?.disconnect();
-      };
-    }
-  }, [roomId, currentTrack, playTrack, setIsPlaying]);
+    if (!roomId) return;
+    const socket = io(window.location.origin, token ? { auth: { token } } : {});
+    socketRef.current = socket;
+    setMessages([]);
+    socket.on('connect', () => socket.emit('join-room', roomId));
+    socket.on('playback-update', ({ track, isPlaying: playing }) => {
+      if (track && track.id !== latest.current.currentTrack?.id) latest.current.playTrack(track);
+      latest.current.setIsPlaying(playing);
+    });
+    socket.on('new-message', (msg: Message) => setMessages(prev => [...prev, msg]));
+    return () => { socket.disconnect(); socketRef.current = null; };
+  }, [roomId, token]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -53,12 +48,12 @@ export const SonicRooms = () => {
 
   const handleJoin = () => {
     if (inputRoomId.trim()) {
-      setRoomId(inputRoomId.trim());
+      setRoomId(inputRoomId.trim().toUpperCase());
     }
   };
 
   const handleCreate = () => {
-    const newId = Math.random().toString(36).substring(7).toUpperCase();
+    const newId = crypto.randomUUID().slice(0, 6).toUpperCase();
     setRoomId(newId);
   };
 
@@ -66,23 +61,16 @@ export const SonicRooms = () => {
     if (newMessage.trim() && roomId && socketRef.current) {
       socketRef.current.emit('chat-message', {
         roomId,
-        message: newMessage.trim(),
-        user: user?.name || 'Anonymous'
+        message: newMessage.trim()
       });
       setNewMessage('');
     }
   };
 
-  const syncPlayback = () => {
-    if (roomId && socketRef.current && currentTrack) {
-      socketRef.current.emit('sync-playback', {
-        roomId,
-        track: currentTrack,
-        isPlaying,
-        position: 0 // Simplified
-      });
-    }
+  const share = (track: any, playing: boolean) => {
+    if (roomId && track) socketRef.current?.emit('sync-playback', { roomId, track, isPlaying: playing, position: 0 });
   };
+  const syncPlayback = () => share(currentTrack, isPlaying);
 
   if (!roomId) {
     return (
@@ -127,7 +115,7 @@ export const SonicRooms = () => {
   }
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 h-[600px]">
+    <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 lg:h-[600px]">
       <div className="lg:col-span-2 bg-zinc-900/50 border border-white/10 rounded-[40px] p-8 flex flex-col">
         <div className="flex justify-between items-center mb-8">
           <div className="flex items-center gap-4">
@@ -168,7 +156,7 @@ export const SonicRooms = () => {
               </div>
               <div className="flex justify-center gap-4">
                 <button 
-                  onClick={() => { setIsPlaying(!isPlaying); syncPlayback(); }}
+                  onClick={() => { setIsPlaying(!isPlaying); share(currentTrack, !isPlaying); }}
                   className="w-16 h-16 bg-white text-black rounded-full flex items-center justify-center hover:scale-105 transition-transform shadow-xl"
                 >
                   {isPlaying ? <Pause size={28} fill="black" /> : <Play size={28} fill="black" className="ml-1" />}
@@ -187,13 +175,20 @@ export const SonicRooms = () => {
               <div className="w-20 h-20 bg-zinc-800 rounded-full flex items-center justify-center mx-auto">
                 <Play size={32} className="text-zinc-600" />
               </div>
-              <p className="text-zinc-500">Pick a track to start the party!</p>
+              <p className="text-zinc-500">{tracks?.length ? 'Pick a track to start the party!' : 'You can chat now. Music appears here as members release it.'}</p>
+              {!!tracks?.length && (
+                <ul className="max-h-48 overflow-y-auto space-y-2 text-left">
+                  {tracks.slice(0, 20).map(t => (
+                    <li key={t.id}><button onClick={() => { playTrack(t); share(t, true); }} className="w-full px-4 py-3 rounded-2xl bg-white/5 hover:bg-white/10 text-white text-sm font-bold truncate">{t.title} · {artistOf(t)}</button></li>
+                  ))}
+                </ul>
+              )}
             </div>
           )}
         </div>
       </div>
 
-      <div className="bg-zinc-900/50 border border-white/10 rounded-[40px] flex flex-col overflow-hidden">
+      <div className="bg-zinc-900/50 border border-white/10 rounded-[40px] flex flex-col overflow-hidden min-h-[420px] lg:min-h-0">
         <div className="p-6 border-bottom border-white/5 bg-white/5 flex items-center gap-3">
           <MessageSquare size={18} className="text-emerald-400" />
           <h3 className="font-bold">Live Chat</h3>
@@ -208,13 +203,13 @@ export const SonicRooms = () => {
                 animate={{ opacity: 1, x: 0 }}
                 className={cn(
                   "flex flex-col max-w-[80%]",
-                  msg.user === user?.name ? "ml-auto items-end" : "items-start"
+                  msg.user?.uid === user?.id ? "ml-auto items-end" : "items-start"
                 )}
               >
-                <span className="text-[10px] font-bold text-zinc-500 uppercase mb-1">{msg.user}</span>
+                <span className="text-[10px] font-bold text-zinc-500 uppercase mb-1">{msg.user?.name}</span>
                 <div className={cn(
                   "px-4 py-2 rounded-2xl text-sm",
-                  msg.user === user?.name ? "bg-zinc-700 text-white font-medium" : "bg-white/10 text-white"
+                  msg.user?.uid === user?.id ? "bg-zinc-700 text-white font-medium" : "bg-white/10 text-white"
                 )}>
                   {msg.message}
                 </div>

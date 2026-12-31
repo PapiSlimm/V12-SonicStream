@@ -16,7 +16,7 @@ export const GrowthTools = () => {
   const write = async (kind: (typeof KINDS)[number]['id']) => {
     if (!context.trim()) { toast.error('Tell us what you are promoting first.'); return; }
     setBusy(true);
-    try { setText((await generateGrowthContent(kind, context)) || ''); } catch { toast.error('Nothing could be written this time. Please try again.'); } finally { setBusy(false); }
+    try { setText((await generateGrowthContent(kind, context)) || ''); } catch (e: any) { toast.error(e?.message || 'Nothing could be written this time. Please try again.'); } finally { setBusy(false); }
   };
 
   return (

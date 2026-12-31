@@ -1,10 +1,10 @@
 import { lazy, Suspense, useEffect } from 'react';
-import { Routes, Route, Navigate, useNavigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { LoadingScreen } from '../shared/ui/LoadingScreen';
 import { useAuth } from '../context/AuthContext';
 import { ErrorBoundary } from './ErrorBoundary';
 import { FEATURES } from '../core/featureFlags';
-import { captureReferral } from '../lib/sonicAuth';
+import { captureReferral, getToken } from '../lib/sonicAuth';
 
 captureReferral();
 
@@ -13,26 +13,34 @@ captureReferral();
 // every click back to the landing page.
 const AuthModal = lazy(() => import('../features/auth/AuthModal').then(m => ({ default: m.AuthModal })));
 
+/** Only our own pages, never an outside address. */
+const useNext = () => { const next = useSearchParams()[0].get('next') || ''; return /^\/(?![/\\])/.test(next) ? next : '/dashboard'; };
+/** Members' pages used to drop visitors on the home page with no word of why. Ask them to sign in, then bring them back. */
+const SignInFirst = () => { const { pathname, search } = useLocation(); return <Navigate to={`/signin?next=${encodeURIComponent(pathname + search)}`} replace />; };
+const AfterSignIn = () => <Navigate to={useNext()} replace />;
+
 const SignUpPage = () => {
   const navigate = useNavigate();
+  const next = useNext();
   // Uses the proven Firebase AuthModal in signup mode. The 5-step OnboardingFlow
   // wizard is parked: its steps call /api/auth/signup, /api/auth/verify-email and
   // /api/artist/profile/setup - server routes that do not exist. Rebuild it
   // against real endpoints before restoring it here.
   return (
     <div className="min-h-screen bg-zinc-950">
-      <AuthModal isOpen={true} onClose={() => navigate('/')} initialMode="signup" />
+      <AuthModal isOpen={true} onClose={() => navigate(getToken() ? next : '/')} initialMode="signup" />
     </div>
   );
 };
 
 const SignInPage = () => {
   const navigate = useNavigate();
+  const next = useNext();
   // AuthModal closes itself after a successful sign-in; landing on "/" while
   // authenticated redirects straight to /dashboard.
   return (
     <div className="min-h-screen bg-zinc-950">
-      <AuthModal isOpen={true} onClose={() => navigate('/')} />
+      <AuthModal isOpen={true} onClose={() => navigate(getToken() ? next : '/')} />
     </div>
   );
 };
@@ -134,16 +142,16 @@ export const AppRouter = () => {
       {/* Public Routes */}
       <Route path="/select-plan" element={<Navigate to={isTierUser ? "/dashboard" : "/signup"} />} />
       <Route path="/" element={isTierUser ? <Navigate to="/dashboard" /> : wrap(<LandingPage />)} />
-      <Route path="/signup" element={isTierUser ? <Navigate to="/dashboard" /> : wrap(<SignUpPage />)} />
-      <Route path="/signin" element={isTierUser ? <Navigate to="/dashboard" /> : wrap(<SignInPage />)} />
+      <Route path="/signup" element={isTierUser ? <AfterSignIn /> : wrap(<SignUpPage />)} />
+      <Route path="/signin" element={isTierUser ? <AfterSignIn /> : wrap(<SignInPage />)} />
       <Route path="/search" element={wrap(<SearchPage />)} />
       <Route path="/marketplace" element={wrap(<Marketplace />)} />
       <Route path="/store" element={<Navigate to="/marketplace" replace />} />
-      <Route path="/store/success" element={isTierUser ? wrap(<PurchasesPage />) : <Navigate to="/signin" />} />
-      <Route path="/purchases" element={isTierUser ? wrap(<PurchasesPage />) : <Navigate to="/signin" />} />
+      <Route path="/store/success" element={isTierUser ? wrap(<PurchasesPage />) : <SignInFirst />} />
+      <Route path="/purchases" element={isTierUser ? wrap(<PurchasesPage />) : <SignInFirst />} />
       <Route path="/vendor" element={wrap(<VendorPortal />)} />
       <Route path="/radio" element={wrap(<RadioHub />)} />
-      <Route path="/news" element={wrap(<NewsWall type="news" />)} />
+      <Route path="/news" element={wrap(<NewsWall />)} />
       <Route path="/legal/dmca" element={wrap(<DMCAPortal />)} />
       <Route path="/policy" element={wrap(<PolicyCenter />)} />
       <Route path="/terms" element={wrap(<TermsOfService />)} />
@@ -181,7 +189,7 @@ export const AppRouter = () => {
       {/* Protected Routes */}
       <Route 
         path="/feed" 
-        element={isTierUser ? wrap(<SmartFeed />) : <Navigate to="/" />} 
+        element={isTierUser ? wrap(<SmartFeed />) : <SignInFirst />} 
       />
       <Route 
         path="/builder" 
@@ -189,59 +197,59 @@ export const AppRouter = () => {
       />
       <Route 
         path="/site-studio" 
-        element={user ? <StudioEditor /> : <Navigate to="/" />} 
+        element={user ? <StudioEditor /> : <SignInFirst />} 
       />
       <Route 
         path="/library" 
-        element={isTierUser ? wrap(<StreamingPage />) : <Navigate to="/" />} 
+        element={isTierUser ? wrap(<StreamingPage />) : <SignInFirst />} 
       />
       <Route 
         path="/live-stream" 
-        element={isTierUser ? wrap(<LiveBroadcaster />) : <Navigate to="/" />} 
+        element={isTierUser ? wrap(<LiveBroadcaster />) : <SignInFirst />} 
       />
       <Route path="/live/:id" element={wrap(<LiveViewer />)} />
       <Route path="/mobile" element={<Navigate to="/dashboard" replace />} />
       <Route 
         path="/playlists" 
-        element={isTierUser ? wrap(<PlaylistManager />) : <Navigate to="/" />} 
+        element={isTierUser ? wrap(<PlaylistManager />) : <SignInFirst />} 
       />
       <Route 
         path="/ai" 
-        element={FEATURES.AI_STUDIO ? ((isPro || isEnterprise || isAdmin) ? wrap(<AIToolsHub />) : <Navigate to="/pricing" />) : <Navigate to="/dashboard" />} 
+        element={FEATURES.AI_STUDIO ? (!isTierUser ? <SignInFirst /> : (isPro || isEnterprise || isAdmin) ? wrap(<AIToolsHub />) : <Navigate to="/pricing" />) : <Navigate to="/dashboard" />} 
       />
       <Route 
         path="/bookings" 
-        element={isTierUser ? wrap(<EventListingPage />) : <Navigate to="/" />} 
+        element={isTierUser ? wrap(<EventListingPage />) : <SignInFirst />} 
       />
       <Route 
         path="/dashboard" 
-        element={isTierUser ? wrap(<RoleBasedDashboard />) : <Navigate to="/" />} 
+        element={isTierUser ? wrap(<RoleBasedDashboard />) : <SignInFirst />} 
       />
       <Route 
         path="/dashboard/distribution" 
-        element={isTierUser ? wrap(<ReleaseDashboard />) : <Navigate to="/" />} 
+        element={isTierUser ? wrap(<ReleaseDashboard />) : <SignInFirst />} 
       />
       <Route 
         path="/dashboard/revenue" 
-        element={isTierUser ? wrap(<RevenueDashboard />) : <Navigate to="/" />} 
+        element={isTierUser ? wrap(<RevenueDashboard />) : <SignInFirst />} 
       />
       <Route 
         path="/affiliate" 
-        element={FEATURES.AFFILIATE ? (isTierUser ? wrap(<AffiliateDashboard />) : <Navigate to="/" />) : <Navigate to="/dashboard" />} 
+        element={FEATURES.AFFILIATE ? (isTierUser ? wrap(<AffiliateDashboard />) : <SignInFirst />) : <Navigate to="/dashboard" />} 
       />
       <Route 
         path="/crm" 
-        element={isTierUser ? wrap(<CrmDashboard />) : <Navigate to="/" />} 
+        element={isTierUser ? wrap(<CrmDashboard />) : <SignInFirst />} 
       />
       <Route 
         path="/analytics" 
-        element={isTierUser ? wrap(<UnifiedAnalytics />) : <Navigate to="/" />} 
+        element={isTierUser ? wrap(<UnifiedAnalytics />) : <SignInFirst />} 
       />
       <Route 
         path="/growth" 
-        element={FEATURES.AI_STUDIO ? (isTierUser ? wrap(<GrowthTools />) : <Navigate to="/" />) : <Navigate to="/dashboard" />} 
+        element={FEATURES.AI_STUDIO ? (isTierUser ? wrap(<GrowthTools />) : <SignInFirst />) : <Navigate to="/dashboard" />} 
       />
-      <Route path="/campaign" element={isTierUser ? wrap(<CampaignMaker />) : <Navigate to="/signin" />} />
+      <Route path="/campaign" element={isTierUser ? wrap(<CampaignMaker />) : <SignInFirst />} />
       <Route path="/acquisition" element={<Navigate to="/crm" replace />} />
       <Route 
         path="/manual" 
@@ -249,15 +257,15 @@ export const AppRouter = () => {
       />
       <Route 
         path="/settings" 
-        element={isTierUser ? wrap(<ProfileSettings />) : <Navigate to="/" />} 
+        element={isTierUser ? wrap(<ProfileSettings />) : <SignInFirst />} 
       />
       <Route 
         path="/rooms" 
-        element={isTierUser ? wrap(<SonicRooms />) : <Navigate to="/" />} 
+        element={isTierUser ? wrap(<SonicRooms />) : <SignInFirst />} 
       />
       <Route 
         path="/ecosystem" 
-        element={isTierUser ? wrap(<EcosystemHub />) : <Navigate to="/" />} 
+        element={isTierUser ? wrap(<EcosystemHub />) : <SignInFirst />} 
       />
 
       {/* Admin Routes */}

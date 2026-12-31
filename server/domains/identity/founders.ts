@@ -28,3 +28,26 @@ export async function seatExistingMembers(): Promise<void> {
     if (seated) console.log(`[founders] ${seated} existing members now have free Pro access`);
   } catch (e: any) { console.error('[founders] could not seat existing members:', e?.message); }
 }
+
+/** Real numbers for the public countdown. */
+export async function founderSeats(): Promise<{ total: number; left: number }> {
+  const total = seats();
+  const taken = await get<any>('SELECT COUNT(*) AS n FROM users WHERE founder = 1');
+  return { total, left: Math.max(0, total - Number(taken?.n || 0)) };
+}
+
+/**
+ * OWNER_EMAILS (comma separated) are the people who run SonicStream: administrators with every feature. The address must
+ * have been confirmed from its inbox first, so nobody can become an owner just by typing the owner's email at sign-up.
+ * Owners do not use up one of the free seats.
+ */
+export async function promoteOwners(): Promise<void> {
+  for (const email of (process.env.OWNER_EMAILS || '').split(',').map(e => e.trim().toLowerCase()).filter(Boolean)) {
+    try {
+      const r = await run(
+        `UPDATE users SET user_type = 'admin', subscription_tier = 'enterprise', is_pro = 1, subscription_status = 'active', onboarded = 1, founder = 0
+         WHERE LOWER(email) = ? AND email_verified = 1 AND COALESCE(user_type, '') <> 'admin'`, [email]);
+      if (r.changes) console.log('[owners] an owner account now has full access');
+    } catch (e: any) { console.error('[owners] could not update an owner account:', e?.message); }
+  }
+}

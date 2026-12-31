@@ -25,8 +25,29 @@ const bookingSchema = z.object({
 });
 
 router.get('/artists', async (req, res) => {
-  const artists = await all<Artist>('SELECT * FROM artists');
+  const artists = await all<Artist>('SELECT id, user_id, name, type, genre, duration, price, bio, image_url, location, follower_count, created_at FROM artists ORDER BY created_at DESC');
   res.json(artists);
+});
+
+/* The signed-in member's own booking page. Nothing could create one before, so nobody could ever be found or booked. */
+router.get('/listing', authenticateToken, async (req: AuthRequest, res) => {
+  res.json(await get('SELECT id, name, genre, location, bio, price, duration FROM artists WHERE user_id = ?', [req.user?.id]) ?? null);
+});
+const listingSchema = z.object({
+  name: z.string().trim().min(1).max(120), genre: z.string().trim().max(60), location: z.string().trim().max(120), bio: z.string().trim().max(3000),
+  price: z.number().min(1).max(1_000_000), hours: z.number().min(0.5).max(24),
+});
+router.put('/listing', authenticateToken, async (req: AuthRequest, res) => {
+  const parsed = listingSchema.safeParse(req.body);
+  if (!parsed.success) throw new AppError('Add your name, your price and how many hours it covers.', 400);
+  const { name, genre, location, bio, price, hours } = parsed.data;
+  const minutes = Math.round(hours * 60);
+  const me = await get<any>('SELECT avatar_url FROM users WHERE id = ?', [req.user?.id]);
+  const updated = await run('UPDATE artists SET name = ?, genre = ?, location = ?, bio = ?, price = ?, duration = ?, image_url = COALESCE(?, image_url) WHERE user_id = ?',
+    [name, genre, location, bio, price, minutes, me?.avatarUrl ?? null, req.user?.id]);
+  if (!updated.changes) await run('INSERT INTO artists (user_id, name, genre, location, bio, price, duration, image_url) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    [req.user?.id, name, genre, location, bio, price, minutes, me?.avatarUrl ?? null]);
+  res.json(await get('SELECT id, name, genre, location, bio, price, duration FROM artists WHERE user_id = ?', [req.user?.id]));
 });
 
 router.post('/price', authenticateToken, requirePro, revenueBlocker, async (req: AuthRequest, res) => {
@@ -70,6 +91,9 @@ router.post('/bookings', authenticateToken, requirePro, revenueBlocker, async (r
   if (!artist) {
     throw new AppError('Artist not found', 404);
   }
+  if ((artist as any).userId === req.user?.id) throw new AppError('This is your own page.', 400);
+  const from = new Date(startTime).getTime();
+  if (!(from > Date.now()) || !(new Date(endTime).getTime() > from)) throw new AppError('Choose a date in the future.', 400);
 
   // 1. Conflict checking
   const conflict = await get(`
@@ -121,7 +145,7 @@ router.post('/bookings', authenticateToken, requirePro, revenueBlocker, async (r
 });
 
 router.get('/my-bookings', authenticateToken, async (req: AuthRequest, res) => {
-  const bookings = await all<Booking>('SELECT * FROM bookings WHERE customer_email = ?', [req.user?.email]);
+  const bookings = await all<Booking>('SELECT b.*, a.name AS artist_name FROM bookings b LEFT JOIN artists a ON a.id = b.artist_id WHERE b.user_id = ? OR b.customer_email = ? ORDER BY b.start_time DESC', [req.user?.id, req.user?.email]);
   res.json(bookings);
 });
 

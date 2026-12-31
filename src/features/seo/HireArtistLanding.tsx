@@ -17,7 +17,7 @@ export const HireArtistLanding = () => {
       <Meta title="Hire an artist" description="Find independent artists, DJs and performers for your next event on SonicStream." />
       <div className="flex flex-wrap items-end justify-between gap-6">
         <PageHeader eyebrow="Hire" title="The right sound for your event">Work directly with independent artists and performers.</PageHeader>
-        <Link to="/signup" className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-white text-black font-bold hover:bg-zinc-200">List your talent <ArrowRight size={16} /></Link>
+        <Link to="/bookings" className="inline-flex items-center gap-2 px-5 py-3 rounded-2xl bg-white text-black font-bold hover:bg-zinc-200">List your talent <ArrowRight size={16} /></Link>
       </div>
       <div className="grid md:grid-cols-3 gap-6">
         {STEPS.map(s => (

@@ -23,7 +23,7 @@ export const BackgroundSubscription = () => {
         method: 'POST',
         headers: { 
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${localStorage.getItem('token')}`
+          'Authorization': `Bearer ${localStorage.getItem('sonic_token')}`
         },
         body: JSON.stringify({
           plan: 'premium-backgrounds',

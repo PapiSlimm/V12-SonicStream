@@ -59,6 +59,7 @@ test('entitlement: active paid evidence, admin, expired/canceled/free and forged
   assert.equal(policy.canUseSiteStudio(subscribed),true);
   assert.equal(policy.canUseSiteStudio({...subscribed,subscriptionStatus:'trialing'}),true);
   assert.equal(policy.canUseSiteStudio({userType:'admin'}),true);
+  assert.equal(policy.canUseSiteStudio({subscriptionTier:'pro',subscriptionStatus:'active',founder:1}),true); // free founders have no Stripe subscription
   for (const u of [{...subscribed,subscriptionTier:'star'},{...subscribed,subscriptionStatus:'canceled'},{...subscribed,subscriptionStatus:'past_due'},{...subscribed,subscriptionPeriodEnd:'2000-01-01'},{...subscribed,stripeSubscriptionId:null},{...subscribed,subscriptionPeriodEnd:null},{subscriptionTier:'pro',subscriptionStatus:'active'},undefined]) assert.equal(policy.canUseSiteStudio(u),false);
 });
 test('all palette components and responsive/3D styling validate and compile',()=>{
@@ -226,7 +227,7 @@ test('real HTTP/SQLite Studio regression workflow', async t=>{
     assert.ok(ddl,table);
     db.exec(ddl);
   }
-  for(const [table,column,definition] of [['artist_sites','site_title','TEXT'],['artist_sites','seo_description','TEXT'],['artist_sites','published','INTEGER DEFAULT 0'],['users','subscription_status','TEXT'],['users','subscription_period_end','TEXT'],['users','stripe_subscription_id','TEXT']]) {
+  for(const [table,column,definition] of [['artist_sites','site_title','TEXT'],['artist_sites','seo_description','TEXT'],['artist_sites','published','INTEGER DEFAULT 0'],['users','subscription_status','TEXT'],['users','subscription_period_end','TEXT'],['users','stripe_subscription_id','TEXT'],['users','founder','INTEGER DEFAULT 0']]) {
     if(!db.prepare('PRAGMA table_info('+table+')').all().some(c=>c.name===column)) db.exec('ALTER TABLE '+table+' ADD COLUMN '+column+' '+definition);
   }
   const makeUser=db.prepare('INSERT INTO users(id,email,name,user_type,subscription_tier,subscription_status,subscription_period_end,stripe_subscription_id) VALUES(?,?,?,?,?,?,?,?)');

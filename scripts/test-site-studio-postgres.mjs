@@ -43,7 +43,7 @@ try {
     assert.ok(sql,table);
     await db.exec(sql.replace(/INTEGER PRIMARY KEY AUTOINCREMENT/gi,'SERIAL PRIMARY KEY').replace(/\bDATETIME\b/gi,'TIMESTAMP'));
   }
-  for(const [table,column,definition] of [['artist_sites','site_title','TEXT'],['artist_sites','seo_description','TEXT'],['artist_sites','published','INTEGER DEFAULT 0'],['users','subscription_status','TEXT'],['users','subscription_period_end','TIMESTAMP'],['users','stripe_subscription_id','TEXT']]) await db.exec('ALTER TABLE '+table+' ADD COLUMN IF NOT EXISTS '+column+' '+definition);
+  for(const [table,column,definition] of [['artist_sites','site_title','TEXT'],['artist_sites','seo_description','TEXT'],['artist_sites','published','INTEGER DEFAULT 0'],['users','subscription_status','TEXT'],['users','subscription_period_end','TIMESTAMP'],['users','stripe_subscription_id','TEXT'],['users','founder','INTEGER DEFAULT 0']]) await db.exec('ALTER TABLE '+table+' ADD COLUMN IF NOT EXISTS '+column+' '+definition);
   for(const id of ['alice','bob']) await db.run('INSERT INTO users(id,email,name,user_type,subscription_tier,subscription_status,subscription_period_end,stripe_subscription_id) VALUES(?,?,?,?,?,?,?,?)',[id,id+'@example.invalid',id,'artist','visionary','active',new Date(Date.now()+86400000).toISOString(),'sub_test']);
   await db.run('INSERT INTO artists(user_id,name) VALUES(?,?)',['alice','Artist']);
   const migration=await load('server/services/SiteStudioMigration.js');

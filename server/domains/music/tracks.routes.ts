@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { all, get, run } from '../../db.js';
-import { authenticateToken, AuthRequest, requireArtist } from '../identity/auth.js';
+import { authenticateToken, AuthRequest } from '../identity/auth.js';
 import { z } from 'zod';
 import { generateIsrc } from './codes.service.js';
 import { AppError } from '../../middleware/error.js';
@@ -135,6 +135,11 @@ router.post('/:id/like', authenticateToken, async (req: AuthRequest, res) => {
   } catch {
     res.status(500).json({ error: 'Failed to toggle like' });
   }
+});
+
+/** The signed-in member's own uploads, including ones still being prepared or reviewed. */
+router.get('/mine', authenticateToken, async (req: AuthRequest, res) => {
+  res.json(await all<Track>('SELECT * FROM tracks WHERE user_id = ? OR owner_user_id = ? ORDER BY created_at DESC', [req.user?.id, req.user?.id]));
 });
 
 router.get('/:id', async (req, res) => {
@@ -316,7 +321,7 @@ router.post('/', authenticateToken, uploadSong, async (req: AuthRequest, res) =>
   res.json({ id: trackId, isrc, message: decision.published ? 'Your song is up. We are preparing it for streaming, which takes a minute or two.' : 'Your song is uploaded and waiting for review.' });
 });
 
-router.post('/:id/master', authenticateToken, requireArtist, async (req: AuthRequest, res) => {
+router.post('/:id/master', authenticateToken, async (req: AuthRequest, res) => {
   const { id } = req.params;
   const { settings, profile } = req.body;
   

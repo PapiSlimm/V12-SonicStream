@@ -47,7 +47,8 @@ export function hasAccess(user: any, feature: FeatureKey): boolean {
   // If user has explicit capabilities list
   if (user.capabilities?.includes(feature)) return true;
   
-  // Fallback to role-based check
+  // The plan decides. (This read user.role, which is never set, so AI Studio and Growth Tools were missing from every member's menu.)
+  const role = user.userType === 'admin' ? 'admin' : user.subscriptionTier && user.subscriptionTier !== 'free' ? user.subscriptionTier : 'user';
   const allowedRoles = FEATURE_FLAGS[feature];
-  return allowedRoles?.includes(user.role || 'user') || false;
+  return allowedRoles?.some(r => r === role || r === 'user') || false;
 }

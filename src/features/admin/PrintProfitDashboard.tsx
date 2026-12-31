@@ -30,7 +30,7 @@ export const PrintProfitDashboard = ({ onBack }: { onBack?: () => void }) => {
       try {
         const response = await fetch('/api/printing/admin/stats', {
           headers: {
-            'Authorization': `Bearer ${localStorage.getItem('token')}`
+            'Authorization': `Bearer ${localStorage.getItem('sonic_token')}`
           }
         });
         if (response.ok) {

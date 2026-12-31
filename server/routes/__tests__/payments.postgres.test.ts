@@ -44,6 +44,9 @@ describe.skipIf(!url)('joining and paying on Postgres', () => {
     app.use('/api/payouts', (await import('../../domains/finance/payouts.routes.js')).default);
     app.use('/api/bookings', (await import('../../domains/events/bookings.routes.js')).default);
     app.use('/api/admin', (await import('../admin.js')).default);
+    app.use('/api/rss', (await import('../rss.js')).default);
+    app.use('/api/playlists', (await import('../../domains/music/playlists.routes.js')).default);
+    app.use('/api/site-builder', (await import('../sitebuilder.js')).default);
     app.use('/api/affiliates', (await import('../affiliates.js')).default);
     app.use('/api', (await import('../platform.js')).default);
     app.use((err: any, _q: any, res: any, _n: any) => res.status(err.statusCode || 500).json({ error: err.message }));
@@ -329,6 +332,73 @@ describe.skipIf(!url)('joining and paying on Postgres', () => {
       expect(first.status, JSON.stringify(first.body)).toBe(200);
       expect((await call('POST', `/api/admin/process-payout/${id}`, { action: 'reject' }, admin.token)).status).toBe(409);
       expect((await user(m.id)).balance).toBe(100);
+    });
+  });
+
+  describe('services members open every day', () => {
+    it('a free founder can open Site Studio, and an ordinary free member cannot', async () => {
+      const m = await join();
+      expect((await call('GET', '/api/site-builder/sites', undefined, m.token)).status).toBe(403);
+      await db.run("UPDATE users SET founder = 1, subscription_tier = 'pro', subscription_status = 'active' WHERE id = ?", [m.id]);
+      expect((await call('GET', '/api/site-builder/sites', undefined, m.token)).status).toBe(200);
+    });
+
+    it('the countdown is real and stops at zero', async () => {
+      const taken = Number((await db.get('SELECT COUNT(*) AS n FROM users WHERE founder = 1')).n);
+      process.env.FOUNDER_SEATS = String(taken + 1);
+      try {
+        expect((await call('GET', '/api/founders')).body).toEqual({ total: taken + 1, left: 1 });
+        const last = await join(); const late = await join();
+        expect([last.user.subscriptionTier, late.user.subscriptionTier, late.user.onboarded]).toEqual(['pro', 'free', 0]);
+        expect((await call('GET', '/api/founders')).body.left).toBe(0);
+      } finally { process.env.FOUNDER_SEATS = '0'; }
+    });
+
+    it('an owner gets full access only after confirming the address', async () => {
+      const { promoteOwners } = await import('../../domains/identity/founders.js');
+      const m = await join(); process.env.OWNER_EMAILS = m.email.toUpperCase();
+      try {
+        await promoteOwners();
+        expect((await user(m.id)).userType).not.toBe('admin');
+        const token = (await db.get('SELECT email_verify_token AS t FROM users WHERE id = ?', [m.id])).t;
+        await call('POST', '/api/auth/verify-email', { token });
+        expect(await user(m.id)).toMatchObject({ userType: 'admin', subscriptionTier: 'enterprise' });
+      } finally { delete process.env.OWNER_EMAILS; }
+    });
+
+    it('visitors can read the news wall', async () => {
+      const m = await join(); const title = uniq('Tee');
+      await call('POST', '/api/rss/product', { title, content: 'x', price: 5 }, m.token);
+      const wall = await call('GET', '/api/rss');
+      expect(wall.status).toBe(200);
+      const item = wall.body.find((f: any) => f.title.includes(title));
+      expect(item.createdAt).toBeTruthy();
+      expect((await call('POST', `/api/rss/share/${item.id}`, undefined, m.token)).status).toBe(200);
+    });
+
+    it('a private playlist is only for its people, and its owner can delete it', async () => {
+      const a = await join(); const b = await join();
+      const { id } = (await call('POST', '/api/playlists', { title: 'Mine', isPublic: false }, a.token)).body;
+      expect((await call('GET', `/api/playlists/${id}`)).status).toBe(404);
+      expect((await call('GET', `/api/playlists/${id}`, undefined, b.token)).status).toBe(404);
+      expect((await call('GET', `/api/playlists/${id}`, undefined, a.token)).status).toBe(200);
+      expect((await call('DELETE', `/api/playlists/${id}`, undefined, b.token)).status).toBe(404);
+      expect((await call('DELETE', `/api/playlists/${id}`, undefined, a.token)).status).toBe(200);
+    });
+
+    it('a member can list themselves, be booked once per slot, and accept', async () => {
+      const dj = await join(); const buyer = await join();
+      await db.run('UPDATE users SET is_pro = 1 WHERE id = ?', [buyer.id]);
+      const { id } = (await call('PUT', '/api/bookings/listing', { name: 'DJ Test', genre: 'DJ', location: 'Macon', bio: '', price: 400, hours: 2 }, dj.token)).body;
+      const ask = { artistId: id, customerName: 'B', customerEmail: buyer.email, startTime: '2030-01-01T20:00:00.000Z', endTime: '2030-01-01T22:00:00.000Z' };
+      expect((await call('POST', '/api/bookings/bookings', ask, dj.token)).status).toBeGreaterThanOrEqual(400);
+      const made = await call('POST', '/api/bookings/bookings', ask, buyer.token);
+      expect(made.status, JSON.stringify(made.body)).toBe(200);
+      expect(made.body.totalAmount).toBe(400);
+      expect((await call('POST', '/api/bookings/bookings', ask, buyer.token)).status).toBe(409);
+      expect((await call('GET', '/api/bookings/artist/bookings', undefined, dj.token)).body).toHaveLength(1);
+      expect((await call('POST', `/api/bookings/${made.body.id}/confirm`, undefined, dj.token)).status).toBe(200);
+      expect((await call('GET', '/api/bookings/my-bookings', undefined, buyer.token)).body[0]).toMatchObject({ status: 'confirmed', artistName: 'DJ Test' });
     });
   });
 });

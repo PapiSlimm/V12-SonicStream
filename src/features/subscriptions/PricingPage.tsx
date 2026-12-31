@@ -29,7 +29,7 @@ export const PricingPage = () => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${localStorage.getItem('token')}`
+          'Authorization': `Bearer ${localStorage.getItem('sonic_token')}`
         },
         body: JSON.stringify({ tier: tierId })
       });
@@ -107,7 +107,7 @@ export const PricingPage = () => {
     { id: 'auth', name: 'Authentication', desc: 'Secure email/social login, 2FA, & single sign-on.' },
     { id: 'streaming', name: 'Streaming', desc: 'Lossless audio playback, downloads, & enterprise CDN.' },
     { id: 'marketplace', name: 'Marketplace', desc: 'Custom stores, merch print-on-demand, & payment carts.' },
-    { id: 'distribution', name: 'Distribution', desc: 'Direct releases delivery to Spotify, Apple, and real ISRC.' },
+    { id: 'distribution', name: 'Releases', desc: 'A page to share for every release, with its own ISRC.' },
     { id: 'ai', name: 'AI Studio', desc: 'Cloud mastering, text description generators, & custom LLM models.' },
     { id: 'analytics', name: 'Analytics', desc: 'Real-time revenue metrics, stream counters, & audience trends.' },
     { id: 'automation', name: 'Automation', desc: 'Scheduled release workflows, automated socials, & CRM funnels.' },
@@ -537,12 +537,12 @@ export const PricingPage = () => {
                   <td className="p-4 text-center text-amber-400 font-black">Custom Private AI</td>
                 </tr>
                 <tr className="bg-zinc-900/20">
-                  <td className="p-4 pl-6 text-zinc-300 font-bold">Distribution</td>
-                  <td className="p-4 text-center text-zinc-500">Standard</td>
-                  <td className="p-4 text-center text-zinc-550">Standard</td>
-                  <td className="p-4 text-center text-indigo-400 font-bold">Direct DSP Hub</td>
-                  <td className="p-4 text-center text-emerald-400 font-black">Priority DSP</td>
-                  <td className="p-4 text-center text-amber-400 font-black">Enterprise DSP</td>
+                  <td className="p-4 pl-6 text-zinc-300 font-bold">Releases</td>
+                  <td className="p-4 text-center text-zinc-500">Release pages</td>
+                  <td className="p-4 text-center text-zinc-550">Release pages</td>
+                  <td className="p-4 text-center text-indigo-400 font-bold">Pages + ISRC</td>
+                  <td className="p-4 text-center text-emerald-400 font-black">Pages + ISRC</td>
+                  <td className="p-4 text-center text-amber-400 font-black">Pages + ISRC</td>
                 </tr>
                 <tr>
                   <td className="p-4 pl-6 text-zinc-300 font-bold">Analytics</td>
