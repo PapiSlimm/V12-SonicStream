@@ -3,6 +3,7 @@ import { all, run, get } from '../../db.js';
 import { authenticateToken, AuthRequest } from '../identity/auth.js';
 import { Notification } from '../../types.js';
 import { z } from 'zod';
+import { AppError } from '../../middleware/error.js';
 import { sendSMS, sendPush, triggerCampaignChannel } from './notification.service.js';
 
 const router = Router();
@@ -85,7 +86,14 @@ router.post('/campaigns', authenticateToken, async (req: AuthRequest, res) => {
   res.json({ success: true, campaignId });
 });
 
+/** A campaign can be sent, and its recipients read, only by the person who made it or an administrator. */
+async function ownCampaign(req: AuthRequest) {
+  const campaign = await get<any>('SELECT artist_id FROM marketing_campaigns WHERE id = ?', [req.params.id]);
+  if (!campaign || (campaign.artistId !== req.user?.id && req.user?.userType !== 'admin')) throw new AppError('Campaign not found', 404);
+}
+
 router.post('/campaigns/:id/trigger', authenticateToken, async (req: AuthRequest, res) => {
+  await ownCampaign(req);
   const result = await triggerCampaignChannel(req.params.id);
   res.json({ success: result });
 });
@@ -96,6 +104,7 @@ router.get('/campaigns', authenticateToken, async (req: AuthRequest, res) => {
 });
 
 router.get('/campaigns/:id/logs', authenticateToken, async (req: AuthRequest, res) => {
+  await ownCampaign(req);
   const logs = await all<any>(
     'SELECT cs.*, u.name, u.email FROM campaign_subscribers cs JOIN users u ON cs.user_id = u.id WHERE cs.campaign_id = ?',
     [req.params.id]

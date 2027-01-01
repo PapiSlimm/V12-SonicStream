@@ -20,18 +20,12 @@ export function rateLimit(customConfig?: Partial<RateLimitConfig>) {
   const config = { ...DEFAULT_LIMITS, ...customConfig };
 
   return async (req: AuthRequest, res: Response, next: NextFunction) => {
-    // 1. Resolve qualifiers (IP, User ID, or API Key)
+    // 1. Resolve qualifiers (IP or User ID)
     const ip = req.ip || req.headers['x-forwarded-for'] as string || 'unknown-ip';
     const userId = req.user?.id;
     
-    // Check if an API key was used
-    const apiKey = req.headers['x-api-key'] || req.query.apiKey;
-    
-    const key = apiKey 
-      ? `rl:apikey:${apiKey}` 
-      : userId 
-        ? `rl:user:${userId}` 
-        : `rl:ip:${ip}`;
+    // Never key on something the caller makes up: a fresh x-api-key on every request used to mean no limit at all.
+    const key = userId ? `rl:user:${userId}` : `rl:ip:${ip}`;
 
     // 2. Redis-backed Sliding Window if redis is connected and healthy
     if (redisConnection && redisConnection.status === 'ready') {

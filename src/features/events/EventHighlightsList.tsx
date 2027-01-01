@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { getToken } from '../../lib/sonicAuth';
 import { Film, Play, Sparkles, Loader2, X, Activity } from 'lucide-react';
 
 interface Highlight {
@@ -48,6 +49,7 @@ export const EventHighlightsList = ({ eventId }: EventHighlightsListProps) => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          Authorization: `Bearer ${getToken() ?? ''}`,
         },
         body: JSON.stringify({ score: Math.floor(Math.random() * 8) + 12 }),
       });

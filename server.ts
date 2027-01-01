@@ -20,7 +20,7 @@ import sanitizeHtml from 'sanitize-html';
 import { LRUCache } from 'lru-cache';
 import { z } from 'zod';
 import { RateLimiterMemory } from 'rate-limiter-flexible';
-import { authenticateToken } from './server/domains/identity/auth.js';
+import { authenticateToken, sessionIsLive } from './server/domains/identity/auth.js';
 import { JWTService } from './server/domains/identity/jwt.service.js';
 import { auth as firebaseAuth } from './server/firebase-admin.js';
 import { errorHandler, logger } from './server/middleware/error.js';
@@ -105,6 +105,7 @@ import { mailHandler } from './server/ecosystem/mail.js';
 import { logMailCheck } from './server/domains/social/notification.service.js';
 import ecosystemRouter, { ecosystemWebhookHandler } from './server/routes/ecosystem.js';
 import { createRmpmIntake } from './server/v12-rmpm-intake.js';
+import { setFrameAncestors } from './server/middleware/frameAncestors.js';
 import { rateLimit as customRateLimit } from './server/middleware/rateLimit.js';
 import { assertIdentity, describeIdentityAtBoot, IdentityError } from './server/ecosystem/identity.js';
 
@@ -157,6 +158,8 @@ function initApp(app: Express) {
     requireV2: ['rmpm'],
   }));
 
+  const mediaOrigin = [process.env.R2_PUBLIC_URL].filter((u): u is string => !!u && URL.canParse(u)).map(u => new URL(u).origin);
+
   // Trust proxy for rate limiter
   app.set('trust proxy', 1);
 
@@ -173,17 +176,24 @@ function initApp(app: Express) {
           "default-src": ["'self'"],
           // Scripts: only our own bundles and Stripe.js. No unsafe-inline - index.html
           // has no inline executable scripts (verified; the ld+json block is data, not code).
-          "script-src": ["'self'", "https://js.stripe.com"],
+          // wasm-unsafe-eval is for the PDF maker; it does not allow eval().
+          "script-src": ["'self'", "'wasm-unsafe-eval'", "https://js.stripe.com", "https://datavist.onrender.com"], // DataVist is the assistant bar loaded by index.html
           // framer-motion and React set inline style attributes; Google Fonts stylesheet.
           "style-src": ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
           "font-src": ["'self'", "data:", "https://fonts.gstatic.com"],
           // User-generated content (avatars, product images, cover art) legitimately
           // points at many hosts: GCS, Unsplash, QR service, Replicate outputs.
           "img-src": ["'self'", "data:", "blob:", "https:"],
-          "media-src": ["'self'", "blob:", "https://storage.googleapis.com", "https://*.replicate.delivery"],
+          "media-src": ["'self'", "data:", "blob:", "https:"],
           "connect-src": [
             "'self'",
             "wss:",
+            "data:", "blob:",                 // the PDF maker and audio tools read their own in-page files
+            "https://*.r2.dev", "https://*.r2.cloudflarestorage.com", // our media storage: hls.js fetches playlists
+            ...mediaOrigin,
+            "https://cdnjs.cloudflare.com",   // invoice PDF fonts
+            "https://datavist.onrender.com",
+            "https://api.bandzoogle.com", "https://api.webflow.com",
             "https://*.googleapis.com",       // Firebase auth/Firestore/GCS
             "https://oauth2.googleapis.com",
             "https://api.stripe.com",
@@ -214,11 +224,11 @@ function initApp(app: Express) {
     const host = req.get('host') || '';
     if (host.includes('run.app') || host.includes('localhost') || host.includes('127.0.0.1')) {
       // In development/preview container, support the nested preview iframe
-      res.setHeader('Content-Security-Policy', "frame-ancestors 'self' https://*.google.com https://*.run.app https://ai.studio");
+      setFrameAncestors(res, "'self' https://*.google.com https://*.run.app https://ai.studio");
     } else {
       // Enforce strict production policies on custom domains
       res.setHeader('X-Frame-Options', 'DENY');
-      res.setHeader('Content-Security-Policy', "frame-ancestors 'none'");
+      setFrameAncestors(res, "'none'");
     }
     next();
   });
@@ -574,11 +584,15 @@ function initRoutes(app: Express) {
     }
   });
 
-  app.post('/api/events/:id/highlights/trigger', async (req, res) => {
+  // Runs ffmpeg and writes a row, so only the event's organizer (or an administrator) may start it. It was open to anyone.
+  app.post('/api/events/:id/highlights/trigger', customRateLimit({ max: 20 }), authenticateToken, async (req: any, res) => {
     try {
       const { id } = req.params;
-      const { score } = req.body || { score: 5 };
-      await (highlightWorker as any).generateHighlightClip(id, score || 5);
+      const event = await dbGet<any>('SELECT organizer_id FROM events WHERE id = ?', [id]);
+      if (!event) return res.status(404).json({ error: 'Event not found' });
+      if (event.organizerId !== req.user?.id && req.user?.userType !== 'admin') return res.status(403).json({ error: 'Only the organizer can do that' });
+      const score = Number(req.body?.score) || 5;
+      await (highlightWorker as any).generateHighlightClip(id, score);
       const clips = await highlightWorker.getHighlightsForEvent(id);
       res.json({ success: true, clips });
     } catch {
@@ -634,7 +648,8 @@ function initRoutes(app: Express) {
         await pingDB('SELECT 1');
         dbStatus = 'connected';
       } catch (e) {
-        dbStatus = `error: ${e instanceof Error ? e.message : 'unknown'}`;
+        logger.error({ err: e }, '[health] database check failed');
+        dbStatus = 'error'; // the message names hosts and users; this page is public
       }
 
       let redisStatus = 'disconnected';
@@ -648,7 +663,8 @@ function initRoutes(app: Express) {
           redisStatus = 'mock/in-memory';
         }
       } catch (e) {
-        redisStatus = `error: ${e instanceof Error ? e.message : 'unknown'}`;
+        logger.error({ err: e }, '[health] redis check failed');
+        redisStatus = 'error';
       }
 
       let firebaseStatus = 'unconfigured';
@@ -825,7 +841,7 @@ function initRealtime(app: Express, server: http.Server) {
   // Token cache with lru-cache to avoid verifying Firebase id Token on every single connection and prevent memory leaks
   const tokenCache = new LRUCache<string, any>({
     max: 1000,
-    ttl: 300000 // 5 minutes (300,000 ms)
+    ttl: 60_000 // short, so an ended login cannot keep connecting for long
   });
 
   // Socket Auth Middleware
@@ -848,7 +864,12 @@ function initRealtime(app: Express, server: http.Server) {
     try {
       // Our own sign-ins first. This was Firebase-only, so every signed-in member was refused here and could not go live.
       let decoded: any;
-      try { const p = JWTService.verifyToken(token); if (p?.uid) decoded = { uid: p.uid, email: p.email }; } catch { /* not one of ours */ }
+      let p: any;
+      try { p = JWTService.verifyToken(token); } catch { /* not one of ours */ }
+      if (p?.uid) {
+        if (p.type === 'refresh' || !sessionIsLive(p, await dbGet('SELECT * FROM users WHERE id = ?', [p.uid]))) throw new Error('This login has ended');
+        decoded = { uid: p.uid, email: p.email };
+      }
       decoded ??= await firebaseAuth.verifyIdToken(token);
       tokenCache.set(token, decoded);
       socket.data.user = decoded;
