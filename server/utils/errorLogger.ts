@@ -1,8 +1,8 @@
 import * as Sentry from '@sentry/node';
 import { config } from '../config.js';
-import pino from 'pino';
+import { createLogger, redact, sentryPrivacy } from './redact.js';
 
-const logger = pino();
+const logger = createLogger();
 
 // Initialize Sentry if DSN is set
 if (config.SENTRY_DSN) {
@@ -11,6 +11,7 @@ if (config.SENTRY_DSN) {
       dsn: config.SENTRY_DSN,
       environment: config.NODE_ENV,
       tracesSampleRate: 1.0,
+      ...sentryPrivacy,
     });
   } catch (err) {
     console.warn('Sentry initialization failed:', err);
@@ -59,7 +60,7 @@ export const errorLogger = {
           scope.setTag('action', context.action);
         }
         if (context.metadata) {
-          scope.setContext('metadata', context.metadata);
+          scope.setContext('metadata', redact(context.metadata));
         }
         Sentry.captureException(err);
       });

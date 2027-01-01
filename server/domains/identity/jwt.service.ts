@@ -12,15 +12,17 @@ if (!JWT_SECRET || JWT_SECRET.length < 32) {
 export interface JWTPayload {
   uid: string;
   email: string;
-  type: 'access' | 'api_key';
+  type: 'access' | 'refresh' | 'api_key';
+  iat?: number;
+  exp?: number;
 }
 
 export class JWTService {
   static generateToken(payload: JWTPayload, expiresIn: jwt.SignOptions['expiresIn'] = '24h'): string {
-    return jwt.sign(payload, JWT_SECRET, { expiresIn });
+    return jwt.sign(payload, JWT_SECRET, { expiresIn, algorithm: 'HS256' });
   }
 
   static verifyToken(token: string): JWTPayload {
-    return jwt.verify(token, JWT_SECRET) as JWTPayload;
+    return jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] }) as JWTPayload;
   }
 }

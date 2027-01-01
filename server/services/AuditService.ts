@@ -1,5 +1,6 @@
 import { run, all } from '../db.js';
 import { logger } from '../middleware/error.js';
+import { redact, redactText } from '../utils/redact.js';
 
 export interface AuditLog {
   id?: number | string;
@@ -50,7 +51,7 @@ export class AuditService {
     try {
       await this.ensureTable();
       const id = 'aud_' + Math.random().toString(36).substring(2, 11);
-      const detailsStr = typeof details === 'string' ? details : JSON.stringify(details);
+      const detailsStr = typeof details === 'string' ? redactText(details) : JSON.stringify(redact(details));
       
       await run(
         `INSERT INTO audit_logs (id, user_id, action, target_type, target_id, details, ip_address)

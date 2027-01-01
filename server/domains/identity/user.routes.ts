@@ -97,16 +97,17 @@ router.post('/update-payout-threshold', authenticateToken, async (req: AuthReque
   res.json({ success: true, threshold });
 });
 
+// Emails are never returned, and only a complete address matches one: otherwise any member could list everybody's.
 router.get('/search', authenticateToken, async (req: AuthRequest, res) => {
   const { q } = req.query;
   if (!q || typeof q !== 'string') return res.json([]);
 
   const users = await all<any>(`
-    SELECT id, name, email, avatar_url as "avatarUrl"
+    SELECT id, name, avatar_url as "avatarUrl"
     FROM users 
-    WHERE (name LIKE ? OR email LIKE ?) AND id != ?
+    WHERE (name LIKE ? OR LOWER(email) = ?) AND id != ?
     LIMIT 10
-  `, [`%${q}%`, `%${q}%`, req.user?.id]);
+  `, [`%${q}%`, q.trim().toLowerCase(), req.user?.id]);
 
   res.json(users);
 });

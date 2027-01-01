@@ -198,7 +198,16 @@ export const triggerCampaignChannel = async (campaignId: string): Promise<boolea
     if (campaign.targetSegment === 'pro')       query += " AND (subscription_tier = 'pro' OR is_pro = 1)";
     if (campaign.targetSegment === 'listeners') query += " AND user_type = 'listener'";
 
-    const targets = await all<any>(query);
+    // Only an administrator may write to every member. Everyone else reaches the people who follow them.
+    const params: any[] = [];
+    const sender = await get<any>('SELECT user_type FROM users WHERE id = ?', [campaign.artistId]);
+    if (sender?.userType !== 'admin') {
+      query += ` AND (id IN (SELECT f.user_id FROM followers f JOIN artists a ON a.id = f.artist_id WHERE a.user_id = ?)
+                   OR id IN (SELECT follower_id FROM user_follows WHERE following_id = ?))`;
+      params.push(campaign.artistId, campaign.artistId);
+    }
+
+    const targets = await all<any>(query, params);
     console.log(`[Campaign] "${campaign.name}" — targeting ${targets.length} users`);
 
     for (const target of targets) {

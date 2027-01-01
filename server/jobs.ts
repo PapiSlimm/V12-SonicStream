@@ -517,7 +517,7 @@ export const processMastering = async (job: { data: any, id?: string }) => {
       dbFileUrl = `/${outputPath.replace(/\\/g, '/')}`;
     }
 
-    await run("UPDATE tracks SET file_url = ?, status = 'live' WHERE id = ?", [dbFileUrl, trackId]);
+    await run("UPDATE tracks SET file_url = ?, status = CASE WHEN status = 'mastering' THEN 'live' ELSE status END WHERE id = ?", [dbFileUrl, trackId]);
     logger.info(`Track ${trackId} mastered successfully`);
   } catch (error) {
     logger.error(`Mastering failed for track ${trackId}:`, error);

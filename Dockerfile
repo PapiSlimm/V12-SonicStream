@@ -30,7 +30,11 @@ RUN npm ci --omit=dev --ignore-scripts
 # Built bundles + client assets only (never the builder's dev node_modules)
 COPY --from=builder /app/dist ./dist
 COPY docker-entrypoint.sh ./docker-entrypoint.sh
-RUN chmod +x ./docker-entrypoint.sh && mkdir -p /app/storage /app/uploads /app/logs
+RUN chmod +x ./docker-entrypoint.sh && mkdir -p /app/storage /app/uploads /app/logs \
+  && chown -R node:node /app/storage /app/uploads /app/logs && chown node:node /app
+
+# Never run as root: a break-in through the app should not own the whole container.
+USER node
 
 ENV NODE_ENV=production
 ENV PORT=8080

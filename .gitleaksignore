@@ -1,0 +1,5 @@
+# Reviewed 2026-12-31. The two Google keys are the old Firebase web key, which shipped in every page; the other two are made-up sample values.
+153e745bdbe7e13353b6203d654878be62ad787e:.env.production:gcp-api-key:6
+153e745bdbe7e13353b6203d654878be62ad787e:src/features/artist/ApiKeyManagement.tsx:generic-api-key:28
+153e745bdbe7e13353b6203d654878be62ad787e:src/features/printing/PrintCheckout.tsx:generic-api-key:8
+23f52b73707ed22687d703985ad91fb8a438076c:firebase-applet-config.json:gcp-api-key:4

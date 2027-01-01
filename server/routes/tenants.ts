@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type Response, type NextFunction } from 'express';
 import { all, run, get } from '../db.js';
 import { authenticateToken, AuthRequest } from '../domains/identity/auth.js';
 import { enforceTenantIsolation } from '../middleware/tenantIsolation.js';
@@ -91,8 +91,19 @@ router.use(async (req, res, next) => {
   next();
 });
 
+/**
+ * The workspace in the address must be the caller's own. Every ordinary member shares the 'default' workspace, so only an
+ * administrator may change that one; without this, any member could rewrite any workspace's settings, pages and payout rate.
+ */
+const ownWorkspace = (req: AuthRequest, res: Response, next: NextFunction) => {
+  if (req.user?.userType === 'admin') return next();
+  const mine = req.user?.tenantId || 'default';
+  if (req.params.id !== mine || (mine === 'default' && req.method !== 'GET')) return res.status(403).json({ error: 'You do not have access to this workspace.' });
+  next();
+};
+
 // 1. Tenant Settings CRUD
-router.get('/:id/settings', authenticateToken, enforceTenantIsolation, async (req: AuthRequest, res) => {
+router.get('/:id/settings', authenticateToken, enforceTenantIsolation, ownWorkspace, async (req: AuthRequest, res) => {
   const { id } = req.params;
   const settings = await get('SELECT * FROM tenant_settings WHERE tenant_id = ?', [id]);
 
@@ -107,7 +118,7 @@ router.get('/:id/settings', authenticateToken, enforceTenantIsolation, async (re
   res.json({ success: true, settings: fallbackSettings });
 });
 
-router.post('/:id/settings', authenticateToken, enforceTenantIsolation, async (req: AuthRequest, res) => {
+router.post('/:id/settings', authenticateToken, enforceTenantIsolation, ownWorkspace, async (req: AuthRequest, res) => {
   const { id } = req.params;
   const { domainAlias, isRegistrationOpen, allowedEmailDomains, customHeadHtml } = req.body;
 
@@ -132,7 +143,7 @@ router.post('/:id/settings', authenticateToken, enforceTenantIsolation, async (r
 });
 
 // 2. Tenant Branding CRUD (White Labeling)
-router.get('/:id/branding', authenticateToken, enforceTenantIsolation, async (req: AuthRequest, res) => {
+router.get('/:id/branding', authenticateToken, enforceTenantIsolation, ownWorkspace, async (req: AuthRequest, res) => {
   const { id } = req.params;
   const branding = await get('SELECT * FROM tenant_branding WHERE tenant_id = ?', [id]);
 
@@ -149,7 +160,7 @@ router.get('/:id/branding', authenticateToken, enforceTenantIsolation, async (re
   res.json({ success: true, branding: fallbackBranding });
 });
 
-router.post('/:id/branding', authenticateToken, enforceTenantIsolation, async (req: AuthRequest, res) => {
+router.post('/:id/branding', authenticateToken, enforceTenantIsolation, ownWorkspace, async (req: AuthRequest, res) => {
   const { id } = req.params;
   const { logoUrl, faviconUrl, primaryColor, secondaryColor, fontFamily, whiteLabelCustomFooter } = req.body;
 
@@ -183,7 +194,7 @@ router.post('/:id/branding', authenticateToken, enforceTenantIsolation, async (r
 });
 
 // 3. Tenant Permissions CRUD
-router.get('/:id/permissions', authenticateToken, enforceTenantIsolation, async (req: AuthRequest, res) => {
+router.get('/:id/permissions', authenticateToken, enforceTenantIsolation, ownWorkspace, async (req: AuthRequest, res) => {
   const { id } = req.params;
   const perm = await get('SELECT * FROM tenant_permissions WHERE tenant_id = ?', [id]);
 
@@ -197,7 +208,7 @@ router.get('/:id/permissions', authenticateToken, enforceTenantIsolation, async 
   res.json({ success: true, permissions: fallbackPerm });
 });
 
-router.post('/:id/permissions', authenticateToken, enforceTenantIsolation, async (req: AuthRequest, res) => {
+router.post('/:id/permissions', authenticateToken, enforceTenantIsolation, ownWorkspace, async (req: AuthRequest, res) => {
   const { id } = req.params;
   const { allowedRoles, forbiddenPermissions, customPayoutRate } = req.body;
 
@@ -224,7 +235,7 @@ router.post('/:id/permissions', authenticateToken, enforceTenantIsolation, async
 });
 
 // 4. Feature Flags CRUD (Enable/Disable Services)
-router.get('/:id/feature-flags', authenticateToken, enforceTenantIsolation, async (req: AuthRequest, res) => {
+router.get('/:id/feature-flags', authenticateToken, enforceTenantIsolation, ownWorkspace, async (req: AuthRequest, res) => {
   const { id } = req.params;
   const flags = await get('SELECT * FROM tenant_feature_flags WHERE tenant_id = ?', [id]);
 
@@ -240,7 +251,7 @@ router.get('/:id/feature-flags', authenticateToken, enforceTenantIsolation, asyn
   res.json({ success: true, featureFlags: fallbackFlags });
 });
 
-router.post('/:id/feature-flags', authenticateToken, enforceTenantIsolation, async (req: AuthRequest, res) => {
+router.post('/:id/feature-flags', authenticateToken, enforceTenantIsolation, ownWorkspace, async (req: AuthRequest, res) => {
   const { id } = req.params;
   const { aiServicesEnabled, platformBrainEnabled, recommendationsEnabled, marketplaceEnabled, whiteLabelEnabled } = req.body;
 
@@ -276,7 +287,7 @@ router.post('/:id/feature-flags', authenticateToken, enforceTenantIsolation, asy
 // ==========================================
 
 // 5. Website Publish Pipeline
-router.post('/:id/publish', authenticateToken, enforceTenantIsolation, async (req: AuthRequest, res) => {
+router.post('/:id/publish', authenticateToken, enforceTenantIsolation, ownWorkspace, async (req: AuthRequest, res) => {
   const { id } = req.params;
   const { siteHtml } = req.body;
 
@@ -323,7 +334,7 @@ router.post('/:id/publish', authenticateToken, enforceTenantIsolation, async (re
 });
 
 // 6. Site Rollback & Versioning History
-router.get('/:id/deployments', authenticateToken, enforceTenantIsolation, async (req: AuthRequest, res) => {
+router.get('/:id/deployments', authenticateToken, enforceTenantIsolation, ownWorkspace, async (req: AuthRequest, res) => {
   const { id } = req.params;
   const deployments = await all('SELECT * FROM website_deployments WHERE tenant_id = ? ORDER BY created_at DESC', [id]);
   
@@ -346,7 +357,7 @@ router.get('/:id/deployments', authenticateToken, enforceTenantIsolation, async 
   res.json({ success: true, deployments: parsed });
 });
 
-router.post('/:id/deployments/:depId/rollback', authenticateToken, enforceTenantIsolation, async (req: AuthRequest, res) => {
+router.post('/:id/deployments/:depId/rollback', authenticateToken, enforceTenantIsolation, ownWorkspace, async (req: AuthRequest, res) => {
   const { id, depId } = req.params;
 
   // Retrieve targeted deployment
@@ -391,13 +402,13 @@ router.post('/:id/deployments/:depId/rollback', authenticateToken, enforceTenant
 });
 
 // 7. Domain Management & SSL Provisioning Loop
-router.get('/:id/domains', authenticateToken, enforceTenantIsolation, async (req: AuthRequest, res) => {
+router.get('/:id/domains', authenticateToken, enforceTenantIsolation, ownWorkspace, async (req: AuthRequest, res) => {
   const { id } = req.params;
   const domains = await all('SELECT * FROM tenant_custom_domains WHERE tenant_id = ? ORDER BY created_at DESC', [id]);
   res.json({ success: true, domains });
 });
 
-router.post('/:id/domains', authenticateToken, enforceTenantIsolation, async (req: AuthRequest, res) => {
+router.post('/:id/domains', authenticateToken, enforceTenantIsolation, ownWorkspace, async (req: AuthRequest, res) => {
   const { id } = req.params;
   const { domainName } = req.body;
 
@@ -431,7 +442,7 @@ router.post('/:id/domains', authenticateToken, enforceTenantIsolation, async (re
 });
 
 // Provision SSL Certificates
-router.post('/:id/domains/:domain/ssl', authenticateToken, enforceTenantIsolation, async (req: AuthRequest, res) => {
+router.post('/:id/domains/:domain/ssl', authenticateToken, enforceTenantIsolation, ownWorkspace, async (req: AuthRequest, res) => {
   const { id, domain } = req.params;
 
   const row = await get<any>('SELECT * FROM tenant_custom_domains WHERE domain_name = ? AND tenant_id = ?', [domain, id]);

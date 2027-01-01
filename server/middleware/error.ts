@@ -1,8 +1,8 @@
 import { Request, Response, NextFunction } from 'express';
-import pino from 'pino';
+import { createLogger, safeRequest } from '../utils/redact.js';
 import { serverErrors } from '../monitoring/metrics.js';
 
-const logger = pino();
+const logger = createLogger();
 
 export class AppError extends Error {
   constructor(public message: string, public statusCode: number = 500) {
@@ -32,12 +32,7 @@ export const errorHandler = (err: any, req: Request, res: Response, next: NextFu
 
   logger.error({
     err,
-    request: {
-      method: req.method,
-      url: req.url,
-      body: req.body,
-      user: (req as any).user
-    }
+    request: safeRequest(req)
   }, message);
 
   res.status(statusCode).json({

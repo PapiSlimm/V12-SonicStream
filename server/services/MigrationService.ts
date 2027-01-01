@@ -1648,6 +1648,9 @@ export async function runMigrations(): Promise<void> {
   await execEach(`CREATE TABLE IF NOT EXISTS ecosystem_inbox (
       id TEXT PRIMARY KEY, source TEXT NOT NULL, event_type TEXT NOT NULL, payload_json TEXT NOT NULL, received_at TEXT NOT NULL)`).catch((e:any) => console.error("[MigrationService] block #64c failed:", e?.message));
 
+  // ── Block #65 (2026-12-31): logins from before this moment (in seconds) no longer count ──
+  await execEach(`ALTER TABLE users ADD COLUMN sessions_valid_after BIGINT`).catch((e:any) => console.error("[MigrationService] block #65 failed:", e?.message));
+
   // Site Studio (Site Builder) schema — creates its tables and fails the
   // migration if ownership or uniqueness cannot be certified (W1).
   await migrateSiteStudio();

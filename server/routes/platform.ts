@@ -7,6 +7,7 @@
  * Mounted LAST at '/api' in server.ts, so it never shadows an existing router.
  * Every endpoint is DB-backed; nothing fakes success it did not perform.
  */
+import { isReleased } from '../domains/music/tracks.routes.js';
 import { Router } from 'express';
 import { STRIPE_APP_TAG } from '../domains/finance/stripe.service.js';
 import Stripe from 'stripe';
@@ -374,8 +375,8 @@ router.get('/products/:id/download', authenticateToken, async (req: AuthRequest,
 
 /* ── /api/stream — HLS fallback playlist (whole file as one segment) ───── */
 router.get('/stream/:trackId/index.m3u8', async (req, res) => {
-  const track = await get<any>('SELECT hls_url, file_url, stream_url, duration FROM tracks WHERE id = ?', [req.params.trackId]);
-  if (!track) return res.status(404).send('Not found');
+  const track = await get<any>('SELECT hls_url, file_url, stream_url, duration, status FROM tracks WHERE id = ?', [req.params.trackId]);
+  if (!isReleased(track)) return res.status(404).send('Not found');
   if (track.hlsUrl) return res.redirect(302, track.hlsUrl);
   const src = track.fileUrl || track.streamUrl;
   if (!src) return res.status(404).send('No audio');
@@ -384,8 +385,8 @@ router.get('/stream/:trackId/index.m3u8', async (req, res) => {
   res.send(`#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:${dur}\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:${dur}.0,\n${src}\n#EXT-X-ENDLIST\n`);
 });
 router.get('/stream/:trackId/index.mpd', async (req, res) => {
-  const track = await get<any>('SELECT dash_url FROM tracks WHERE id = ?', [req.params.trackId]);
-  if (track?.dashUrl) return res.redirect(302, track.dashUrl);
+  const track = await get<any>('SELECT dash_url, status FROM tracks WHERE id = ?', [req.params.trackId]);
+  if (isReleased(track) && track?.dashUrl) return res.redirect(302, track.dashUrl);
   res.status(404).json({ error: 'dash_not_available', message: 'DASH stream not generated for this track; the player falls back to HLS/direct audio.' });
 });
 

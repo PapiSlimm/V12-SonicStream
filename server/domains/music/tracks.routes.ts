@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type RequestHandler } from 'express';
 import { all, get, run } from '../../db.js';
 import { authenticateToken, AuthRequest } from '../identity/auth.js';
 import { z } from 'zod';
@@ -18,6 +18,9 @@ import { eventBus, EVENTS } from '../../services/EventBus.js';
 import { readPolicy, decidePublication } from '../../governance/release-gate.js';
 
 const router = Router();
+
+/** 'mastering' is a released song being remastered. */
+export const isReleased = (track: any) => track?.status === 'live' || track?.status === 'mastering';
 const uploadSong = acceptUpload('file', 'temp', ['audio', 'video']);
 const uploadAny = acceptUpload('file', 'temp', ['audio', 'video', 'image']);
 
@@ -142,15 +145,22 @@ router.get('/mine', authenticateToken, async (req: AuthRequest, res) => {
   res.json(await all<Track>('SELECT * FROM tracks WHERE user_id = ? OR owner_user_id = ? ORDER BY created_at DESC', [req.user?.id, req.user?.id]));
 });
 
-router.get('/:id', async (req, res) => {
+// Songs waiting for review (or refused) answer "not found" to everyone except their owner and administrators. Ids are
+// counting numbers, so without this anybody could walk through unreleased music.
+const signedInIfAble: RequestHandler = (req, res, next) => req.headers.authorization ? authenticateToken(req as AuthRequest, res, next) : next();
+function mayHear(track: any, req: AuthRequest) {
+  return isReleased(track) || (!!req.user && ([track.userId, track.ownerUserId].includes(req.user.id) || req.user.userType === 'admin'));
+}
+
+router.get('/:id', signedInIfAble, async (req: AuthRequest, res) => {
   const track = await get<Track>('SELECT * FROM tracks WHERE id = ?', [req.params.id]);
-  if (!track) throw new AppError('Track not found', 404);
+  if (!track || !mayHear(track, req)) throw new AppError('Track not found', 404);
   res.json(track);
 });
 
-router.get('/:id/stream', async (req, res) => {
+router.get('/:id/stream', signedInIfAble, async (req: AuthRequest, res) => {
   const track = await get<Track>('SELECT * FROM tracks WHERE id = ?', [req.params.id]);
-  if (!track) throw new AppError('Track not found', 404);
+  if (!track || !mayHear(track, req)) throw new AppError('Track not found', 404);
   
   // If HLS is ready, redirect to it, otherwise serve the raw file
   const streamPath = track.streamUrl || track.fileUrl;
@@ -339,7 +349,7 @@ router.post('/:id/master', authenticateToken, async (req: AuthRequest, res) => {
     profile
   });
   
-  await run("UPDATE tracks SET status = 'mastering' WHERE id = ?", [id]);
+  await run("UPDATE tracks SET status = 'mastering' WHERE id = ? AND status = 'live'", [id]); // a song in review stays in review
   
   res.json({ message: 'Mastering job queued' });
 });

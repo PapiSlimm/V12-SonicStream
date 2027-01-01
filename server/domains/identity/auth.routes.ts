@@ -14,8 +14,9 @@ import crypto from 'crypto';
 import jwt from 'jsonwebtoken';
 import { run, get, transaction } from '../../db.js';
 import { AppError } from '../../middleware/error.js';
-import { JWTService } from './jwt.service.js';
-import { authenticateToken, AuthRequest } from './auth.js';
+import { JWTService, type JWTPayload } from './jwt.service.js';
+import { authenticateToken, sessionIsLive, AuthRequest } from './auth.js';
+import { loginBlocked, loginFailed, loginSucceeded, mayEmailReset } from '../../middleware/loginGuard.js';
 import { config } from '../../config.js';
 import { notifyEcosystem } from '../../ecosystem/hub.js';
 import { sendEmail } from '../social/notification.service.js';
@@ -50,9 +51,11 @@ function verifyPassword(password: string, stored: string): Promise<boolean> {
   });
 }
 
+const noSuchUserHash = hashPassword(crypto.randomUUID());
+
 const issueTokens = (uid: string, email: string) => ({
   token: JWTService.generateToken({ uid, email, type: 'access' }, '7d'),
-  refreshToken: JWTService.generateToken({ uid, email, type: 'access' }, '30d'),
+  refreshToken: JWTService.generateToken({ uid, email, type: 'refresh' }, '30d'),
 });
 
 const publicUser = (u: any) => ({
@@ -92,7 +95,7 @@ const resetKey = (passwordHash: string | null | undefined) => `${config.JWT_SECR
 const siteBase = () => (config.APP_URL && !config.APP_URL.includes('localhost')) ? config.APP_URL.replace(/\/+$/, '') : 'https://v12sonicstream.com';
 
 export const createResetToken = (user: { id: string; password?: string | null }) =>
-  jwt.sign({ sub: user.id }, resetKey(user.password), { expiresIn: '1h', audience: 'password-reset' });
+  jwt.sign({ sub: user.id }, resetKey(user.password), { expiresIn: '1h', audience: 'password-reset', algorithm: 'HS256' });
 
 async function sendResetEmail(user: { id: string; email: string; password?: string | null }) {
   const link = `${siteBase()}/reset-password?token=${encodeURIComponent(createResetToken(user))}`;
@@ -110,7 +113,7 @@ async function sendResetEmail(user: { id: string; email: string; password?: stri
 router.post('/forgot-password', async (req, res) => {
   const mail = String(req.body?.email || '').trim().toLowerCase();
   const user = mail ? await get<any>('SELECT id, email, password FROM users WHERE LOWER(email) = ?', [mail]) : undefined;
-  if (user) sendResetEmail(user).catch((e: any) => console.error('[reset-password] send failed:', e?.message));
+  if (user && await mayEmailReset(mail)) sendResetEmail(user).catch((e: any) => console.error('[reset-password] send failed:', e?.message));
   // Same answer either way, so this cannot be used to find out who has an account.
   res.json({ success: true });
 });
@@ -124,10 +127,12 @@ router.post('/reset-password', async (req, res) => {
   const claimed: any = jwt.decode(String(token || ''));
   const user = typeof claimed?.sub === 'string' ? await get<any>('SELECT * FROM users WHERE id = ?', [claimed.sub]) : undefined;
   if (!user) throw badLink();
-  try { jwt.verify(String(token), resetKey(user.password), { audience: 'password-reset' }); } catch { throw badLink(); }
+  try { jwt.verify(String(token), resetKey(user.password), { audience: 'password-reset', algorithms: ['HS256'] }); } catch { throw badLink(); }
 
-  // Opening the emailed link also proves they own the address.
-  await run('UPDATE users SET password = ?, email_verified = 1, email_verify_token = NULL WHERE id = ?', [await hashPassword(String(password)), user.id]);
+  // Opening the emailed link also proves they own the address. Every login from before now stops working, so someone who
+  // got into the account is put out of it by the reset.
+  await run('UPDATE users SET password = ?, email_verified = 1, email_verify_token = NULL, sessions_valid_after = ? WHERE id = ?',
+    [await hashPassword(String(password)), Math.floor(Date.now() / 1000), user.id]);
   res.json({ ...issueTokens(user.id, user.email), user: publicUser({ ...user, emailVerified: 1 }) });
 });
 
@@ -160,7 +165,7 @@ router.post('/register', async (req, res) => {
   if (existing) {
     // An old account with no password. Setting one here would hand it to anyone who knows the address,
     // so the owner has to come through their inbox.
-    sendResetEmail(existing).catch((e: any) => console.error('[reset-password] send failed:', e?.message));
+    if (await mayEmailReset(mail)) sendResetEmail(existing).catch((e: any) => console.error('[reset-password] send failed:', e?.message));
     throw new AppError('This email already has an account. We sent you a link to set your password.', 409);
   }
 
@@ -192,10 +197,15 @@ router.post('/login', async (req, res) => {
   const mail = String(email || '').trim().toLowerCase();
   if (!mail || !password) throw new AppError('Email and password are required', 400);
 
+  if (await loginBlocked(mail, req.ip)) throw new AppError('Too many wrong passwords. Wait 15 minutes, or reset your password.', 429);
   const user = await get<any>('SELECT * FROM users WHERE LOWER(email) = ?', [mail]);
-  if (!user || !user.password) throw new AppError('Invalid email or password', 401);
-  const ok = await verifyPassword(String(password), user.password);
-  if (!ok) throw new AppError('Invalid email or password', 401);
+  // An unknown address costs the same work as a wrong password, so the time taken does not show who has an account.
+  const ok = await verifyPassword(String(password), user?.password || await noSuchUserHash);
+  if (!ok || !user?.password) {
+    await loginFailed(mail, req.ip);
+    throw new AppError('Invalid email or password', 401);
+  }
+  await loginSucceeded(mail, req.ip);
 
   res.json({ ...issueTokens(user.id, mail), user: publicUser(user) });
 });
@@ -204,12 +214,16 @@ router.post('/login', async (req, res) => {
 router.post('/refresh', async (req, res) => {
   const { refreshToken } = req.body || {};
   if (!refreshToken) throw new AppError('refreshToken required', 400);
-  try {
-    const payload = JWTService.verifyToken(String(refreshToken));
-    res.json(issueTokens(payload.uid, payload.email));
-  } catch {
-    throw new AppError('Invalid or expired refresh token', 401);
-  }
+  const refused = () => new AppError('Invalid or expired refresh token', 401);
+  let payload: JWTPayload;
+  try { payload = JWTService.verifyToken(String(refreshToken)); } catch { throw refused(); }
+  // Refresh tokens issued before 2027 were marked 'access' and are told apart by their 30-day life. The 7-day access
+  // token is not accepted: a stolen one could otherwise be renewed for ever.
+  const legacyRefresh = payload.type === 'access' && Number(payload.exp) - Number(payload.iat) > 8 * 86400;
+  if (payload.type !== 'refresh' && !legacyRefresh) throw refused();
+  const user = await get<any>('SELECT * FROM users WHERE id = ?', [payload.uid]);
+  if (!sessionIsLive(payload, user)) throw refused();
+  res.json(issueTokens(user.id, user.email));
 });
 
 /* ── GET /api/auth/me ──────────────────────────────────────────────────── */

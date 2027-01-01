@@ -1,5 +1,6 @@
 import * as Sentry from '@sentry/node';
 import { config } from '../config.js';
+import { sentryPrivacy } from '../utils/redact.js';
 import { Request, Response, NextFunction } from 'express';
 
 if (config.SENTRY_DSN) {
@@ -7,6 +8,7 @@ if (config.SENTRY_DSN) {
     dsn: config.SENTRY_DSN,
     environment: config.NODE_ENV,
     tracesSampleRate: 1.0,
+    ...sentryPrivacy,
   });
 }
 

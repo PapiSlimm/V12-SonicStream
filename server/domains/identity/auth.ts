@@ -2,7 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { auth as firebaseAuth } from '../../firebase-admin.js';
 import { get, run } from '../../db.js';
 import { User } from '../../types.js';
-import { JWTService } from './jwt.service.js';
+import { JWTService, type JWTPayload } from './jwt.service.js';
 
 export interface AuthRequest extends Request {
   user?: {
@@ -67,6 +67,14 @@ export function getRBACDetails(userType: string | undefined): { roles: string[];
   };
 }
 
+/**
+ * Whether one of our own logins still counts. It stops counting when the account is gone, or when the password was
+ * changed after the login was issued (users.sessions_valid_after, in seconds).
+ */
+export function sessionIsLive(payload: Pick<JWTPayload, 'iat'>, user: any): boolean {
+  return !!user && !(Number(payload.iat ?? 0) < Number(user.sessionsValidAfter || 0));
+}
+
 async function verifyGoogleToken(idToken: string): Promise<{ uid: string; email: string }> {
   const response = await fetch(`https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`);
   if (!response.ok) {
@@ -119,6 +127,7 @@ export const authenticateToken = async (req: AuthRequest, res: Response, next: N
 
   try {
     let decodedToken: { uid: string; email: string } | undefined;
+    let ours: JWTPayload | undefined;
 
     // Support Google and Spotify OAuth2 token prefix or raw checks
     if (token.startsWith('google:')) {
@@ -132,9 +141,10 @@ export const authenticateToken = async (req: AuthRequest, res: Response, next: N
       // impossible and left auth dead when the Firebase project was suspended.
       // Strategy 1: Platform JWT (SONIC AUTH — /api/auth login/register)
       try {
-        const payload = JWTService.verifyToken(token);
-        decodedToken = { uid: payload.uid, email: payload.email };
+        ours = JWTService.verifyToken(token);
+        decodedToken = { uid: ours.uid, email: ours.email };
       } catch { /* not one of ours — fall through */ }
+      if (ours?.type === 'refresh') return res.sendStatus(401); // only good for /api/auth/refresh
 
       if (!decodedToken) {
         // Strategy 2: Firebase Auth (legacy browser sessions)
@@ -160,6 +170,8 @@ export const authenticateToken = async (req: AuthRequest, res: Response, next: N
     let user: User | undefined;
     try {
       user = await get<User>('SELECT * FROM users WHERE id = ?', [identity.uid]);
+      // Our own login for an account that is gone, or from before a password change. It must never recreate the account.
+      if (ours && !sessionIsLive(ours, user)) return res.sendStatus(401);
       if (!user) {
         const emailName = (identity.email || '').split('@')[0] || ('User ' + identity.uid.slice(0, 5));
         await run(
@@ -232,14 +244,17 @@ export const authenticateAdmin = async (req: AuthRequest, res: Response, next: N
     // Our own signed logins first. This route was Firebase-only, and the app no longer signs anyone in with
     // Firebase, so no administrator could reach any admin page. Google/Spotify tokens are still never accepted.
     let decodedToken: { uid: string; email?: string } | undefined;
+    let ours: JWTPayload | undefined;
     try {
-      const payload = JWTService.verifyToken(token);
-      if (payload?.uid) decodedToken = { uid: payload.uid, email: payload.email };
+      ours = JWTService.verifyToken(token);
+      if (ours?.uid) decodedToken = { uid: ours.uid, email: ours.email };
     } catch { /* not one of ours */ }
+    if (ours?.type === 'refresh') return res.sendStatus(401);
     decodedToken ??= await firebaseAuth.verifyIdToken(token);
 
     // The role always comes from the database, never from the token.
-    const user = await get<User>('SELECT user_type, tenant_id FROM users WHERE id = ?', [decodedToken.uid]);
+    const user = await get<User>('SELECT * FROM users WHERE id = ?', [decodedToken.uid]);
+    if (ours && !sessionIsLive(ours, user)) return res.sendStatus(401);
     if (user?.userType !== 'admin') {
       return res.status(403).json({ error: 'Admin access required' });
     }
